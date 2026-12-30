@@ -9,7 +9,7 @@ This app does not work by itself. You first need [YAPM](https://github.com/Armor
 The server does the work, so the app can stay small:
 - It keeps your podcasts, and looks for new episodes
 - It remembers your positions, played marks and queue, so you can go on listening on another device
-- It has the web page where you add podcasts and change settings. The app can't do those
+- It has the web page where you add podcasts and change every setting. The app can change some of them
 
 To start one with podman on Linux:
 
@@ -24,6 +24,14 @@ Then open `http://ADDRESS:8000` in a browser, with the address of that computer,
 If you already have YAPM, it has to be new enough to have **Apps** in its settings. If it doesn't, update it first.
 
 The phone has to be able to reach the server. At home that works over your Wi-Fi. Away from home you need something like [Tailscale](https://tailscale.com) on both, which also encrypts the connection. Don't open YAPM to the whole internet without https. Episodes you saved on the phone play without the server.
+
+## Settings
+**Settings**, **Downloads and playback** changes these on YAPM, for all your devices:
+- How many episodes YAPM downloads, for all podcasts and for each one
+- If it deletes the downloads of played episodes, and after how many days
+- How far into an episode it counts as played
+
+They need a connection, and a YAPM that is new enough. The download folder, notifications, password and podcast list are only on the web page.
 
 ## Layouts
 The app picks one by itself:

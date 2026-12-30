@@ -188,7 +188,7 @@ public class ScreensTest extends Phone {
         choose("Settings");
         check("settings", text().contains("127.0.0.1:8000") && text().contains("1 episode,"), text());
         picture("11-settings");
-        press(KeyEvent.KEYCODE_DPAD_CENTER);
+        press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
         check("change address", text().contains("Your login and saved episodes stay"), text());
         EditText place = (EditText) window.getWindow().getCurrentFocus();
         type(place, "127.0.0.1:9");
@@ -199,7 +199,7 @@ public class ScreensTest extends Phone {
         press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
         check("a right one is used", until(() -> text().contains("http://localhost:8000") && text().contains("Log out")), text());
         check("what was saved is still there", app.library.onPhone.contains(keep) && app.library.api.isLoggedIn());
-        press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SOFT_LEFT, KeyEvent.KEYCODE_7);
+        press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SOFT_LEFT, KeyEvent.KEYCODE_7);
         check("the key test shows the keys", text().contains("(14)") && text().contains("(1)"), text());
         picture("12-keys");
         press(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BACK);

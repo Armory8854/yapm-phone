@@ -221,6 +221,17 @@ public class TouchTest extends Phone {
         tap("Settings");
         check("settings", text().contains("Layout: Automatic") && text().contains("127.0.0.1:8000"), text());
         picture("t09-settings");
+        tap("Downloads and playback");
+        check("server settings", until(() -> text().contains("Newest episodes to get")), text());
+        tap("Mark as played at");
+        picture("t12-percent");
+        tap("90%");
+        check("saved", until(() -> db("SELECT played_percent FROM settings").equals("[[90]]") && app.library.playedPercent == 90), text());
+        tap("Delete played episodes");
+        tap("Yes");
+        check("shows the days", until(() -> text().contains("Days to keep them")), text());
+        picture("t13-server-settings");
+        press(android.view.KeyEvent.KEYCODE_BACK);
         press(android.view.KeyEvent.KEYCODE_BACK);
         check("nothing to test keys for", !text().contains("Test the keys"), text());
         check("back goes home", text().contains("Latest episodes"), text());

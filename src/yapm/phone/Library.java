@@ -63,6 +63,8 @@ class Library {
     volatile Set<Long> onPhone = Collections.emptySet();
     volatile int playedPercent = 95;
     volatile boolean offline;
+    /** Of YAPM itself, from the last time they were opened. Not kept on the phone */
+    volatile JSONObject settings = new JSONObject();
     private final Map<Long, Place> places = new ConcurrentHashMap<>();
 
     private String episodesTag = "", podcastsTag = "";
@@ -278,6 +280,7 @@ class Library {
         onPhone = Collections.emptySet();
         places.clear();
         episodesTag = podcastsTag = "";
+        settings = new JSONObject();
     }
 
     void refresh() throws IOException, JSONException {
@@ -389,6 +392,34 @@ class Library {
 
     void downloadToServer(long id) throws IOException {
         api.post("/api/v1/episodes/" + id + "/download", new JSONObject());
+    }
+
+    void loadSettings() throws IOException, JSONException {
+        useSettings(null, null);
+    }
+
+    void changeSetting(String name, Object value) throws IOException, JSONException {
+        useSettings("/api/v1/settings", new JSONObject().put(name, value));
+    }
+
+    /** default, all, none or a number */
+    void changeLimit(String podcast, Object limit) throws IOException, JSONException {
+        useSettings("/api/v1/podcasts/" + podcast + "/download-limit", new JSONObject().put("limit", limit));
+    }
+
+    /** YAPM answers every change with all of its settings */
+    private void useSettings(String path, JSONObject change) throws IOException, JSONException {
+        try {
+            JSONObject fresh = new JSONObject(change == null ? api.get("/api/v1/settings") : api.post(path, change));
+            playedPercent = fresh.getInt("played_percent");
+            settings = fresh;
+        } catch (Api.Refused e) {
+            if (e.status == 404) throw new Api.Refused(404, change == null ? "This YAPM is too old for that. Update it first" : "YAPM can't find it anymore");
+            throw e;
+        } catch (IOException e) {
+            throw new IOException("Can't reach YAPM");
+        }
+        write("played-percent", "" + playedPercent);
     }
 
     /* What happens on the phone. These only save it here, sendChanges does the rest */
