@@ -709,7 +709,8 @@ class Screens {
                 look.text("Logged in at", 13, Look.QUIET, false), address = look.text("", 15, Look.TEXT, true),
                 look.sized(look.text("Saved on this phone", 13, Look.QUIET, false), Look.FILL, Look.FIT, 0, 0, 10, 0, 0),
                 look.text(MainActivity.count(app.library.onPhone.size()) + ", " + size / 1000000 + " MB", 15, Look.TEXT, true),
-                look.sized(first = look.button("Change address", false, () -> window.open(new Address(window))), Look.FILL, Look.FIT, 0, 0, 16, 0, 8),
+                look.sized(first = look.button("Downloads and playback", false, () -> window.open(new ServerSettings(window))), Look.FILL, Look.FIT, 0, 0, 16, 0, 8),
+                look.sized(look.button("Change address", false, () -> window.open(new Address(window))), Look.FILL, Look.FIT, 0, 0, 0, 0, 8),
                 look.sized(layout = look.button("", false, window::chooseLayout), Look.FILL, Look.FIT, 0, 0, 0, 0, 8),
                 look.sized(keys = look.button("Test the keys", false, () -> window.open(new Keys(window))), Look.FILL, Look.FIT, 0, 0, 0, 0, 8),
                 look.sized(look.button("Log out", false, this::logOut), Look.FILL, Look.FIT, 0));

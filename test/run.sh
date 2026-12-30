@@ -19,7 +19,7 @@ done
 printf 'android_merged_manifest=/app/AndroidManifest.xml\nandroid_resource_apk=/app/build/app.apk\nandroid_custom_package=yapm.phone\n' > $L/cfg/com/android/tools/test_config.properties
 
 # Each test has its own YAPM, so they can run at the same time
-clean() { podman rm --force --ignore --time 0 ${NAME}_sync ${NAME}_touch ${NAME}_screens >/dev/null; }
+clean() { podman rm --force --ignore --time 0 ${NAME}_sync ${NAME}_touch ${NAME}_screens ${NAME}_settings >/dev/null; }
 clean
 trap clean EXIT
 
@@ -42,11 +42,15 @@ run ${NAME}_sync "$sync" >build/sync.log 2>&1 &
 sync=$!
 run ${NAME}_touch "${phone}TouchTest" >build/touch.log 2>&1 &
 touch=$!
+run ${NAME}_settings "${phone}ServerSettingsTest" >build/settings.log 2>&1 &
+settings=$!
 run ${NAME}_screens "${phone}ScreensTest"
 screens=$?
 wait $sync
 sync=$?
 wait $touch
 touch=$?
-cat build/sync.log build/touch.log
-[ $sync = 0 ] && [ $touch = 0 ] && [ $screens = 0 ]
+wait $settings
+settings=$?
+cat build/sync.log build/touch.log build/settings.log
+[ $sync = 0 ] && [ $touch = 0 ] && [ $settings = 0 ] && [ $screens = 0 ]

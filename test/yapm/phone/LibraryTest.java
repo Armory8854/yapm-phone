@@ -73,6 +73,23 @@ public class LibraryTest {
         a.refresh();
         check("and gets the newer position", at(a, one).equals("70"), at(a, one));
 
+        a.loadSettings();
+        check("settings", a.settings.getInt("played_percent") == 95 && a.settings.getJSONArray("podcasts").length() == 2, a.settings);
+        a.changeSetting("played_percent", 90);
+        check("changed on YAPM and here", db("SELECT played_percent, delete_played_days FROM settings").equals("[[90, 7]]") && a.playedPercent == 90 && open(folder).playedPercent == 90, a.playedPercent);
+        try {
+            a.changeSetting("played_percent", 7);
+            check("a wrong value is refused", false);
+        } catch (Api.Refused e) {
+            check("a wrong value is refused", e.status == 400 && a.playedPercent == 90, e);
+        }
+        a.changeSetting("played_percent", 95);
+        String podcast = a.settings.getJSONArray("podcasts").getJSONObject(1).getString("id");
+        a.changeLimit(podcast, "none");
+        check("limit of one podcast", db("SELECT download_limit FROM podcasts").equals("[[null], [-1]]"), db("SELECT download_limit FROM podcasts"));
+        a.changeLimit(podcast, "default");
+        check("and back", a.settings.getJSONArray("podcasts").getJSONObject(1).getString("download_limit").equals("default"));
+
         // Offline, and the app is closed in between
         String address = a.api.address;
         a.api.address = "http://127.0.0.1:9";
