@@ -12,7 +12,13 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.function.IntConsumer;
 
 /** Colors, letters and shapes, the same as on the web page */
 class Look {
@@ -69,6 +75,53 @@ class Look {
         view.setFocusable(true);
         view.setOnClickListener((clicked) -> action.run());
         return view;
+    }
+
+    /** Calls action with the seconds when the user lets go */
+    SeekBar slider(IntConsumer action) {
+        SeekBar line = new SeekBar(context);
+        line.setProgressDrawable(context.getDrawable(R.drawable.line));
+        line.setThumb(context.getDrawable(R.drawable.thumb));
+        line.setSplitTrack(false);
+        line.setBackground(null);
+        line.setPadding(dp(12), dp(7), dp(12), dp(7));
+        line.setContentDescription("Position");
+        line.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                action.accept(bar.getProgress());
+            }
+        });
+        return line;
+    }
+
+    /** A round button with only a picture */
+    ImageView icon(int picture, String description, Runnable action) {
+        ImageView view = new ImageView(context);
+        view.setImageResource(picture);
+        view.setContentDescription(description);
+        view.setScaleType(ImageView.ScaleType.CENTER);
+        view.setBackground(touchable(0, 0, 22));
+        view.setOnClickListener((clicked) -> action.run());
+        return view;
+    }
+
+    /** Like Sep 21, with the year if it is not this one */
+    static String date(String date) {
+        try {
+            LocalDate day = LocalDate.parse(date);
+            return day.format(DateTimeFormatter.ofPattern(day.getYear() == LocalDate.now().getYear() ? "MMM d" : "MMM d, yyyy", Locale.ENGLISH));
+        } catch (DateTimeException e) {
+            return date;
+        }
     }
 
     ImageView cover(int size, float corner) {

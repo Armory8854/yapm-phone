@@ -1,81 +1,57 @@
 package yapm.phone;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.res.Configuration;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/** The window: a top bar, one of the screens from Screens.java, and what is playing at the bottom */
+/** The window: a frame with the bars, and one of the screens in it. Decides which layout to use */
 public class MainActivity extends Activity implements App.Watcher {
     App app;
     Look look;
     private final Deque<Screen> stack = new ArrayDeque<>();
-    private FrameLayout middle;
-    private TextView title, status;
-    private LinearLayout bar;
-    private TextView barTitle, barTime;
-    private ProgressBar barLine;
-    private ImageView barIcon;
+    /** For a normal smartphone. Otherwise it is for a small screen with a keypad */
+    boolean touch;
+    private Frame frame;
+    private int width;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         app = (App) getApplication();
         look = new Look(this);
+        touch = Layout.isTouch(this);
+        width = getResources().getConfiguration().screenWidthDp;
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         getWindow().setStatusBarColor(Look.GROUND_DEEP);
         getWindow().setNavigationBarColor(Look.GROUND_DEEP);
-
-        ImageView shield = new ImageView(this);
-        shield.setImageResource(R.drawable.shield);
-        title = look.text("YAPM", 18, Look.BRIGHT, true);
-        title.setSingleLine();
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        status = look.text("", 12, Look.QUIET, false);
-        LinearLayout top = look.box(false, look.sized(shield, 22, 22, 0, 0, 0, 8, 0), look.sized(title, 0, Look.FIT, 1), status);
-        top.setPadding(look.dp(10), 0, look.dp(10), 0);
-        top.setBackgroundColor(Look.GROUND_DEEP);
-
-        middle = new FrameLayout(this);
-        makeBar();
-        LinearLayout all = look.box(true, look.sized(top, Look.FILL, 36, 0), look.sized(middle, Look.FILL, 0, 1), look.sized(bar, Look.FILL, 46, 0));
-        all.setBackgroundColor(Look.GROUND);
-        setContentView(all);
+        frame = touch ? new TouchFrame(this) : new KeypadFrame(this);
+        setContentView(frame.view);
         goHome();
     }
 
-    private void makeBar() {
-        barLine = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        barLine.setProgressDrawable(getDrawable(R.drawable.line));
-        barTitle = look.text("", 14, Look.TEXT, true);
-        barTitle.setSingleLine();
-        barTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        barTime = look.text("", 12, Look.QUIET, false);
-        barTime.setSingleLine();
-        barTime.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        barIcon = new ImageView(this);
-        barIcon.setPadding(look.dp(8), look.dp(8), look.dp(8), look.dp(8));
-        barIcon.setOnClickListener((view) -> app.player.toggle());
-        LinearLayout row = look.box(false, look.sized(look.box(true, barTitle, barTime), 0, Look.FIT, 1), look.sized(barIcon, 42, 42, 0));
-        row.setPadding(look.dp(10), 0, look.dp(4), 0);
-        bar = look.box(true, look.sized(barLine, Look.FILL, 3, 0), look.sized(row, Look.FILL, 0, 1));
-        bar.setBackgroundColor(Look.GROUND_DEEP);
-        // Not for the keypad, which has the star key for this
-        bar.setOnClickListener((view) -> openPlayer());
-        bar.setFocusable(false);
-        barIcon.setFocusable(false);
+    /** Turning a smartphone changes how much fits next to each other */
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        if (!touch || now.screenWidthDp == width) return;
+        width = now.screenWidthDp;
+        frame.resized();
+        for (Screen screen : stack) screen.resized();
+        showTop();
     }
 
     @Override
@@ -101,11 +77,11 @@ public class MainActivity extends Activity implements App.Watcher {
 
     void goHome() {
         stack.clear();
-        open(new Screens.Home(this));
+        open(touch ? new TouchScreens.Home(this) : new Screens.Home(this));
     }
 
     /** From anywhere, with home behind it */
-    private void jump(Screen screen) {
+    void jump(Screen screen) {
         while (stack.size() > 1) stack.pop();
         open(screen);
     }
@@ -115,7 +91,13 @@ public class MainActivity extends Activity implements App.Watcher {
             say("Nothing is playing yet");
             return;
         }
-        if (!(stack.peek() instanceof PlayerScreen)) open(new PlayerScreen(this));
+        if (touch) {
+            // The bar opens and closes it, like on the web page
+            if (stack.peek() instanceof TouchPlayer) onBackPressed();
+            else open(new TouchPlayer(this));
+        } else if (!(stack.peek() instanceof PlayerScreen)) {
+            open(new PlayerScreen(this));
+        }
     }
 
     @Override
@@ -139,8 +121,8 @@ public class MainActivity extends Activity implements App.Watcher {
         Screen screen = stack.peek();
         View focus = getWindow().getCurrentFocus();
         if (focus instanceof EditText) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(), 0);
-        middle.removeAllViews();
-        middle.addView(screen.view());
+        frame.middle.removeAllViews();
+        frame.middle.addView(screen.view());
         changed(App.LISTS);
         if (stack.peek() == screen) screen.focus();
     }
@@ -156,18 +138,14 @@ public class MainActivity extends Activity implements App.Watcher {
             return;
         }
         Screen screen = stack.peek();
-        Look.set(title, screen.title());
-        Look.set(status, app.refreshing ? "Refreshing" : app.library.offline ? "Offline" : "");
-        Player player = app.player;
-        Look.show(bar, player.current != null && !(screen instanceof PlayerScreen) && !(screen instanceof Screens.Login));
-        if (player.current != null) {
-            Look.set(barTitle, player.current.title);
-            Look.set(barTime, player.message.isEmpty() ? timeText(player) : player.message);
-            barLine.setMax(Math.max(player.length(), 1));
-            barLine.setProgress(player.position());
-            barIcon.setImageResource(player.isPlaying() ? R.drawable.pause : R.drawable.play);
-        }
+        frame.update(screen, tab(), what);
         screen.update(what);
+    }
+
+    /** The part of the app that the open screen belongs to */
+    private int tab() {
+        for (Screen screen : stack) if (screen.tab() >= 0) return screen.tab();
+        return 0;
     }
 
     /** Asks only once for each time it is removed, so back works. Logging in resets it */
@@ -193,6 +171,8 @@ public class MainActivity extends Activity implements App.Watcher {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // Whoever connects a keyboard to a smartphone expects the usual keys
+        if (touch) return super.dispatchKeyEvent(event);
         Screen screen = stack.peek();
         if (screen.key(event)) return true;
         int code = event.getKeyCode();
@@ -290,8 +270,48 @@ public class MainActivity extends Activity implements App.Watcher {
     }
 
     void play(Episode episode, String podcast, int filter) {
-        app.player.pick(episode, podcast, filter);
-        openPlayer();
+        // Pressing it again pauses, like on the web page
+        if (touch && app.player.isPlaying() && app.player.current.id == episode.id) app.player.pause();
+        else app.player.pick(episode, podcast, filter);
+        // The bar already shows it on a smartphone
+        if (!touch) openPlayer();
+    }
+
+    void chooseChapter() {
+        Menu menu = new Menu(this, "Chapters");
+        String playing = app.player.chapter();
+        JSONArray chapters = app.player.chapters();
+        for (int i = 0; i < chapters.length(); i++) {
+            JSONObject chapter = chapters.optJSONObject(i);
+            if (chapter == null) continue;
+            int start = (int) Math.ceil(chapter.optDouble("startTime", 0));
+            String title = chapter.optString("title");
+            menu.choose(Look.clock(start) + "  " + title, title.equals(playing), () -> app.player.seekTo(start));
+        }
+        menu.open();
+    }
+
+    void chooseLayout() {
+        int now = Layout.chosen(this);
+        Menu menu = new Menu(this, "Layout");
+        for (int i = 0; i < Layout.NAMES.length; i++) {
+            int choice = i;
+            menu.choose(Layout.NAMES[i], i == now, () -> {
+                Layout.choose(this, choice);
+                if (Layout.isTouch(this) != touch) recreate();
+                else changed(App.LISTS);
+            });
+        }
+        menu.open();
+    }
+
+    /** Outside the app, in the browser */
+    void browse(String link) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            say("This phone has no browser");
+        }
     }
 
     void episodeMenu(Episode episode) {
@@ -334,7 +354,7 @@ public class MainActivity extends Activity implements App.Watcher {
     }
 
     /** Asks first, because it can be hundreds at once */
-    private void markMany(List<Long> ids, boolean played) {
+    void markMany(List<Long> ids, boolean played) {
         new Menu(this, "Mark " + count(ids.size()) + " as " + (played ? "played" : "unplayed") + "?").add("Yes", () -> app.setPlayed(ids, played)).add("Cancel", () -> { }).open();
     }
 

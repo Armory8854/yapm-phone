@@ -562,6 +562,11 @@ class Screens {
         }
 
         @Override
+        boolean needsTitle() {
+            return false;
+        }
+
+        @Override
         View make() {
             address = field(look, "192.168.1.20:8000", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
             address.setText(app.library.api.address.replaceFirst("^http://", ""));
@@ -678,7 +683,7 @@ class Screens {
     }
 
     static class Settings extends Screen {
-        private TextView address, first;
+        private TextView address, first, layout;
 
         Settings(MainActivity window) {
             super(window);
@@ -690,7 +695,13 @@ class Screens {
         }
 
         @Override
+        int tab() {
+            return 3;
+        }
+
+        @Override
         View make() {
+            TextView keys;
             long size = 0;
             java.io.File[] files = app.library.audioFolder.listFiles();
             if (files != null) for (java.io.File file : files) size += file.length();
@@ -699,8 +710,10 @@ class Screens {
                 look.sized(look.text("Saved on this phone", 13, Look.QUIET, false), Look.FILL, Look.FIT, 0, 0, 10, 0, 0),
                 look.text(MainActivity.count(app.library.onPhone.size()) + ", " + size / 1000000 + " MB", 15, Look.TEXT, true),
                 look.sized(first = look.button("Change address", false, () -> window.open(new Address(window))), Look.FILL, Look.FIT, 0, 0, 16, 0, 8),
-                look.sized(look.button("Test the keys", false, () -> window.open(new Keys(window))), Look.FILL, Look.FIT, 0, 0, 0, 0, 8),
+                look.sized(layout = look.button("", false, window::chooseLayout), Look.FILL, Look.FIT, 0, 0, 0, 0, 8),
+                look.sized(keys = look.button("Test the keys", false, () -> window.open(new Keys(window))), Look.FILL, Look.FIT, 0, 0, 0, 0, 8),
                 look.sized(look.button("Log out", false, this::logOut), Look.FILL, Look.FIT, 0));
+            Look.show(keys, !window.touch);
             all.setPadding(look.dp(14), look.dp(12), look.dp(14), look.dp(12));
             ScrollView scroll = new ScrollView(window);
             scroll.addView(all);
@@ -711,11 +724,13 @@ class Screens {
         void update(int what) {
             view();
             Look.set(address, app.library.api.address);
+            Look.set(layout, "Layout: " + Layout.NAMES[Layout.chosen(window)]);
         }
 
         @Override
         void focus() {
-            if (view().findFocus() == null) first.requestFocus();
+            // Only for the keypad. A finger does not need a place to start
+            if (!window.touch && view().findFocus() == null) first.requestFocus();
         }
 
         private void logOut() {

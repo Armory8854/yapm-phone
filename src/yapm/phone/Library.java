@@ -25,6 +25,7 @@ import org.json.JSONObject;
  * kept until YAPM has it. Nothing in this file needs Android, so it is tested on a computer.
  */
 class Library {
+    /** Can be added together */
     static final int ALL = 0, UNPLAYED = 1, ON_PHONE = 2;
 
     static class Place {
@@ -540,8 +541,8 @@ class Library {
         List<Episode> list = new ArrayList<>();
         for (Episode episode : episodes) {
             if (!podcast.isEmpty() && !episode.podcast.equals(podcast)) continue;
-            if (filter == UNPLAYED && place(episode.id).played) continue;
-            if (filter == ON_PHONE && !onPhone.contains(episode.id)) continue;
+            if ((filter & UNPLAYED) != 0 && place(episode.id).played) continue;
+            if ((filter & ON_PHONE) != 0 && !onPhone.contains(episode.id)) continue;
             if (!search.isEmpty() && !hasAll(wordsOf(episode), words)) continue;
             list.add(episode);
         }
@@ -571,10 +572,10 @@ class Library {
      */
     Episode next(Episode current, long before, Set<Long> done, String podcast, int filter) {
         for (Episode episode : queued()) if (episode.id != current.id && canPlay(episode)) return episode;
-        boolean onlySaved = filter == ON_PHONE || onPhone.contains(before);
+        boolean onlySaved = (filter & ON_PHONE) != 0 || onPhone.contains(before);
         boolean past = false;
         for (Episode episode : list(podcast, ALL, "")) {
-            boolean fits = !(filter == UNPLAYED && place(episode.id).played) && !(onlySaved && !onPhone.contains(episode.id));
+            boolean fits = !((filter & UNPLAYED) != 0 && place(episode.id).played) && !(onlySaved && !onPhone.contains(episode.id));
             if (past && fits && episode.id != current.id && !done.contains(episode.id) && canPlay(episode)) return episode;
             if (episode.id == before) past = true;
         }

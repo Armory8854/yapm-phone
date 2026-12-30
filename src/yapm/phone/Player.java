@@ -21,6 +21,8 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** The player. It works the same way as the one on the web page. Only used from the main thread */
 class Player {
@@ -44,6 +46,9 @@ class Player {
     /** For the player's screen, empty if there is nothing to say */
     String message = "";
     float speed;
+    /** Chapters, description and support link of the current episode. Null until YAPM sent them */
+    JSONObject details;
+    private long detailsFor;
     private MediaPlayer media;
     private boolean ready;
     /** The user wants it to play, though it may still be loading */
@@ -145,6 +150,34 @@ class Player {
         filter = memory.getInt("filter", 0);
         before = memory.getLong("before", 0);
         if (current != null && before == 0) before = current.id;
+        loadDetails();
+    }
+
+    /** Does nothing if they are there, so it can be asked again after a failure */
+    void loadDetails() {
+        if (current == null || (detailsFor == current.id && details != null) || !app.library.api.isLoggedIn()) return;
+        long id = detailsFor = current.id;
+        details = null;
+        JSONObject[] answer = new JSONObject[1];
+        app.aside(() -> answer[0] = app.library.details(id), (problem) -> {
+            if (detailsFor == id && answer[0] != null) details = answer[0];
+        });
+    }
+
+    JSONArray chapters() {
+        JSONArray list = details == null ? null : details.optJSONArray("chapters");
+        return list == null ? new JSONArray() : list;
+    }
+
+    /** The name of the chapter that is playing, or empty */
+    String chapter() {
+        String title = "";
+        JSONArray list = chapters();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject chapter = list.optJSONObject(i);
+            if (chapter != null && chapter.optDouble("startTime", 0) <= position()) title = chapter.optString("title");
+        }
+        return title;
     }
 
     /* What the user does */
@@ -317,6 +350,8 @@ class Player {
         pressedAt = 0;
         lastSaved = -1;
         pastMark = app.library.place(episode.id).played;
+        details = null;
+        loadDetails();
         memory.edit().putLong("episode", episode.id).putString("podcast", podcast).putInt("filter", filter).putLong("before", before).apply();
         if (!autoplay) {
             // Loaded when play is pressed

@@ -8,17 +8,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
 
 /** The episode that is playing */
 class PlayerScreen extends Screen {
     private ImageView cover, play;
     private TextView meta, name, note, now, total, speed, sleep, next, chapters;
     private SeekBar line;
-    private long shown;
-    private JSONArray chapterList = new JSONArray();
 
     PlayerScreen(MainActivity window) {
         super(window);
@@ -86,7 +81,7 @@ class PlayerScreen extends Screen {
         next.setGravity(Gravity.CENTER_VERTICAL);
         next.setMaxLines(2);
         next.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        chapters = look.button("Chapters", false, this::chooseChapter);
+        chapters = look.button("Chapters", false, window::chooseChapter);
         TextView about = look.button("About", false, () -> window.open(new Screens.About(window, app.player.current)));
         LinearLayout all = look.box(true, top,
             look.sized(note, Look.FILL, Look.FIT, 0, 0, 6, 0, 0),
@@ -104,6 +99,7 @@ class PlayerScreen extends Screen {
     @Override
     void focus() {
         view();
+        app.player.loadDetails();
         play.requestFocus();
     }
 
@@ -116,10 +112,6 @@ class PlayerScreen extends Screen {
             window.goHome();
             return;
         }
-        if (shown != episode.id) {
-            shown = episode.id;
-            loadDetails(episode);
-        }
         int position = player.position();
         if (!line.isPressed()) {
             line.setMax(Math.max(player.length(), 1));
@@ -127,7 +119,7 @@ class PlayerScreen extends Screen {
             Look.set(now, player.isLoading() ? "Loading" : Look.clock(position));
         }
         Look.set(total, player.length() > 0 ? Look.clock(player.length()) : "");
-        String text = player.message.isEmpty() ? chapterAt(position) : player.message;
+        String text = player.message.isEmpty() ? player.chapter() : player.message;
         Look.set(note, text);
         Look.show(note, !text.isEmpty());
         Look.set(sleep, "Sleep " + player.sleepText());
@@ -137,45 +129,12 @@ class PlayerScreen extends Screen {
         app.pictures.show(cover, episode.image);
         play.setImageResource(player.isPlaying() ? R.drawable.pause : R.drawable.play);
         play.setContentDescription(player.isPlaying() ? "Pause" : "Play");
+        Look.show(chapters, player.chapters().length() > 0);
         Look.set(speed, "Speed " + Player.speedText(player.speed));
         if (what < App.LISTS) return;
         Episode after = player.next();
         Look.show(next, after != null);
         if (after != null) Look.set(next, "Up next: " + after.title);
-    }
-
-    private void loadDetails(Episode episode) {
-        chapterList = new JSONArray();
-        Look.show(chapters, false);
-        JSONObject[] details = new JSONObject[1];
-        app.aside(() -> details[0] = app.library.details(episode.id), (problem) -> {
-            if (shown != episode.id || details[0] == null) return;
-            chapterList = details[0].optJSONArray("chapters");
-            if (chapterList == null) chapterList = new JSONArray();
-            Look.show(chapters, chapterList.length() > 0);
-        });
-    }
-
-    private String chapterAt(int position) {
-        String title = "";
-        for (int i = 0; i < chapterList.length(); i++) {
-            JSONObject chapter = chapterList.optJSONObject(i);
-            if (chapter != null && chapter.optDouble("startTime", 0) <= position) title = chapter.optString("title");
-        }
-        return title;
-    }
-
-    private void chooseChapter() {
-        Menu menu = new Menu(window, "Chapters");
-        String playing = chapterAt(app.player.position());
-        for (int i = 0; i < chapterList.length(); i++) {
-            JSONObject chapter = chapterList.optJSONObject(i);
-            if (chapter == null) continue;
-            int start = (int) Math.ceil(chapter.optDouble("startTime", 0));
-            String title = chapter.optString("title");
-            menu.choose(Look.clock(start) + "  " + title, title.equals(playing), () -> app.player.seekTo(start));
-        }
-        menu.open();
     }
 
     @Override

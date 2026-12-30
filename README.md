@@ -1,7 +1,7 @@
 # YAPM for phones
-A small Android app for [YAPM](https://github.com/Armory8854/yapm), made for phones with a keypad. YAPM stays the server: your episodes, positions, played marks and queue are the same here and on the web page.
+A small Android app for [YAPM](https://github.com/Armory8854/yapm), for phones with a keypad and for normal smartphones. YAPM stays the server: your episodes, positions, played marks and queue are the same here and on the web page.
 
-It is about 100 KB, has no ads or trackers, and only talks to your own YAPM and the servers of your podcasts. It needs Android 8 or newer, or something that runs Android apps.
+It is about 130 KB, has no ads or trackers, and only talks to your own YAPM and the servers of your podcasts. It needs Android 8 or newer, or something that runs Android apps.
 
 ## You need a YAPM server
 This app does not work by itself. You first need [YAPM](https://github.com/Armory8854/yapm) running on a computer of your own that stays on, like a Raspberry Pi or a home server. There is no account to make, and no YAPM server run by someone else.
@@ -25,7 +25,16 @@ If you already have YAPM, it has to be new enough to have **Apps** in its settin
 
 The phone has to be able to reach the server. At home that works over your Wi-Fi. Away from home you need something like [Tailscale](https://tailscale.com) on both, which also encrypts the connection. Don't open YAPM to the whole internet without https. Episodes you saved on the phone play without the server.
 
+## Layouts
+The app picks one by itself:
+- **Keypad**, for a small screen or a phone that says it has number keys
+- **Touch**, for everything else. It looks like YAPM's web page on a phone. Pull a list down to refresh it. **Add** opens the web page in the browser, because the app can't add podcasts
+
+If it picks the wrong one, change it with **Layout** in the settings.
+
 ## Keys
+These are for the keypad layout.
+
 | | | |
 |---|---|---|
 | **1** Latest | **2** Podcasts | **3** Queue |
@@ -46,13 +55,13 @@ Start [the server](#you-need-a-yapm-server) first.
 
 Keep a copy of the `keys` folder. Updates only install over the old app if they are made with the same key. Put a higher number in `version` for each update.
 
-To use another address for the same YAPM, for example over Tailscale, open **#**, **Settings**, **Change address** on the home screen. Your login and saved episodes stay.
+To use another address for the same YAPM, for example over Tailscale, open **Settings**, **Change address** (with a keypad, Settings is under **#** on the home screen). Your login and saved episodes stay.
 
 ## Without a connection
 Episodes you saved with **Save to phone** still play. Positions, played marks and queue changes are kept, and sent when YAPM can be reached again. A newer position on YAPM wins.
 
 ## Testing
-`bash test/run.sh` starts a scratch YAPM, tries the syncing, then opens the app on a simulated phone and presses its keys. Pictures of the screens go to `build/shots`. It can't test real sound, or if a phone keeps playing while it is closed.
+`bash test/run.sh` starts a scratch YAPM, tries the syncing, opens the app on a simulated phone and presses its keys, and uses it with a finger on a simulated smartphone. Pictures of the screens go to `build/shots`. It can't test real sound, or if a phone keeps playing while it is closed.
 
 ## License
 YAPM for phones is under the [GNU GPL, version 3](LICENSE), the same as YAPM. The letters are [National Park](https://nationalparktypeface.com), under the [SIL Open Font License](assets/font-license.txt).

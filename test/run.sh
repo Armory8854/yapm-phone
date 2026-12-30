@@ -19,7 +19,7 @@ done
 printf 'android_merged_manifest=/app/AndroidManifest.xml\nandroid_resource_apk=/app/build/app.apk\nandroid_custom_package=yapm.phone\n' > $L/cfg/com/android/tools/test_config.properties
 
 # Each test has its own YAPM, so they can run at the same time
-clean() { podman rm --force --ignore --time 0 ${NAME}_sync ${NAME}_screens >/dev/null; }
+clean() { podman rm --force --ignore --time 0 ${NAME}_sync ${NAME}_touch ${NAME}_screens >/dev/null; }
 clean
 trap clean EXIT
 
@@ -32,12 +32,21 @@ until python -c "import urllib.request as u; u.urlopen(\"http://127.0.0.1:8000/s
     podman exec "$1" grep -A15 Traceback /tmp/app.log && return 1
     return $result
 }
-run ${NAME}_sync 'javac -nowarn --release 17 -cp .tools/json.jar -d /tmp/c src/yapm/phone/Api.java src/yapm/phone/Library.java src/yapm/phone/Episode.java src/yapm/phone/Podcast.java test/yapm/phone/LibraryTest.java && java -cp /tmp/c:.tools/json.jar yapm.phone.LibraryTest' >build/sync.log 2>&1 &
+# Once for all of them
+mkdir -p build/test
+podman run --rm -v "$PWD:/app" -w /app localhost/yapm-android-build sh -c 'rm -rf build/test/*; javac -nowarn --release 17 -cp ".tools/android.jar:.tools/test/libs/*" -d build/test $(find src build/gen test -name "*.java")' 2>&1 | grep -v ^Note
+sync='java -cp build/test:.tools/json.jar yapm.phone.LibraryTest'
+O=--add-opens=java.base/java
+phone="timeout 170 java -Xmx900m -Drobolectric.offline=true -Drobolectric.dependency.dir=.tools/test/android $O.lang=ALL-UNNAMED $O.util=ALL-UNNAMED $O.io=ALL-UNNAMED $O.net=ALL-UNNAMED -cp build/test:.tools/test/cfg:.tools/test/libs/*:.tools/android.jar org.junit.runner.JUnitCore yapm.phone."
+run ${NAME}_sync "$sync" >build/sync.log 2>&1 &
 sync=$!
-run ${NAME}_screens 'mkdir /tmp/c; javac -nowarn --release 17 -cp ".tools/android.jar:.tools/test/libs/*" -d /tmp/c $(find src build/gen test -name "*.java") 2>&1 | grep -v ^Note
-O=--add-opens=java.base/java; timeout 170 java -Xmx1200m -Drobolectric.offline=true -Drobolectric.dependency.dir=.tools/test/android $O.lang=ALL-UNNAMED $O.util=ALL-UNNAMED $O.io=ALL-UNNAMED $O.net=ALL-UNNAMED -cp "/tmp/c:.tools/test/cfg:.tools/test/libs/*:.tools/android.jar" org.junit.runner.JUnitCore yapm.phone.ScreensTest'
+run ${NAME}_touch "${phone}TouchTest" >build/touch.log 2>&1 &
+touch=$!
+run ${NAME}_screens "${phone}ScreensTest"
 screens=$?
 wait $sync
 sync=$?
-cat build/sync.log
-[ $sync = 0 ] && [ $screens = 0 ]
+wait $touch
+touch=$?
+cat build/sync.log build/touch.log
+[ $sync = 0 ] && [ $touch = 0 ] && [ $screens = 0 ]
