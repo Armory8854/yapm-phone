@@ -3,6 +3,28 @@ A small Android app for [YAPM](https://github.com/Armory8854/yapm), made for pho
 
 It is about 100 KB, has no ads or trackers, and only talks to your own YAPM and the servers of your podcasts. It needs Android 8 or newer, or something that runs Android apps.
 
+## You need a YAPM server
+This app does not work by itself. You first need [YAPM](https://github.com/Armory8854/yapm) running on a computer of your own that stays on, like a Raspberry Pi or a home server. There is no account to make, and no YAPM server run by someone else.
+
+The server does the work, so the app can stay small:
+- It keeps your podcasts, and looks for new episodes
+- It remembers your positions, played marks and queue, so you can go on listening on another device
+- It has the web page where you add podcasts and change settings. The app can't do those
+
+To start one with podman on Linux:
+
+```
+$ git clone https://github.com/Armory8854/yapm.git && cd yapm
+$ bash podman.sh --build
+$ bash podman.sh --start
+```
+
+Then open `http://ADDRESS:8000` in a browser, with the address of that computer, create your login, and add a podcast. [YAPM's README](https://github.com/Armory8854/yapm#installation) has the instructions for Windows and for running it without a container.
+
+If you already have YAPM, it has to be new enough to have **Apps** in its settings. If it doesn't, update it first.
+
+The phone has to be able to reach the server. At home that works over your Wi-Fi. Away from home you need something like [Tailscale](https://tailscale.com) on both, which also encrypts the connection. Don't open YAPM to the whole internet without https. Episodes you saved on the phone play without the server.
+
 ## Keys
 | | | |
 |---|---|---|
@@ -16,13 +38,13 @@ These work everywhere, except while typing. The arrows and OK do the rest. In a 
 If a key does nothing, open **#**, **Settings**, **Test the keys** to see if the phone passes it on to apps.
 
 ## Installing
+Start [the server](#you-need-a-yapm-server) first.
+
 1. Run `bash build.sh`. It only needs podman, also works on a Raspberry Pi, and makes `yapm.apk`
 2. Copy `yapm.apk` to the phone and open it
-3. In YAPM's settings, press **Add an app**, and type YAPM's address and the code on the phone
+3. In YAPM's settings, press **Add an app**, and type YAPM's address (like `192.168.1.20:8000`) and the code on the phone
 
 Keep a copy of the `keys` folder. Updates only install over the old app if they are made with the same key. Put a higher number in `version` for each update.
-
-Without https the login is not encrypted, so away from home use a VPN like Tailscale.
 
 To use another address for the same YAPM, for example over Tailscale, open **#**, **Settings**, **Change address** on the home screen. Your login and saved episodes stay.
 
