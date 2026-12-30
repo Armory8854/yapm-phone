@@ -13,12 +13,12 @@ import java.util.concurrent.Executors;
 
 /** Covers, kept small. Loads each one once and keeps it on the phone */
 class Pictures {
-    private static final int SIZE = 240;
+    private static final int SMALL = 240, BIG = 720;
     private final App app;
     private final File folder;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Set<String> loading = new HashSet<>();
-    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(6 * 1024 * 1024) {
+    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>((int) Math.min(Runtime.getRuntime().maxMemory() / 8, 24 << 20)) {
         @Override
         protected int sizeOf(String link, Bitmap picture) {
             return picture.getByteCount();
@@ -32,28 +32,38 @@ class Pictures {
     }
 
     void show(ImageView view, String link) {
-        view.setTag(link);
-        Bitmap picture = memory.get(link);
+        show(view, link, SMALL);
+    }
+
+    /** For the larger covers on a smartphone */
+    void showBig(ImageView view, String link) {
+        show(view, link, BIG);
+    }
+
+    private void show(ImageView view, String link, int size) {
+        String name = size + link;
+        view.setTag(name);
+        Bitmap picture = memory.get(name);
         view.setImageBitmap(picture);
         // Without a picture yet. Every row that waits for it is found again by redrawing the list
-        if (picture != null || link.length() < 2 || !loading.add(link)) return;
+        if (picture != null || link.length() < 2 || !loading.add(name)) return;
         worker.execute(() -> {
-            Bitmap loaded = load(link);
+            Bitmap loaded = load(link, size);
             app.main.post(() -> {
                 if (loaded == null) {
                     // Tries again a while later, not for every row that scrolls past
-                    app.main.postDelayed(() -> loading.remove(link), 60000);
+                    app.main.postDelayed(() -> loading.remove(name), 60000);
                     return;
                 }
-                loading.remove(link);
-                memory.put(link, loaded);
-                if (link.equals(view.getTag())) view.setImageBitmap(loaded);
+                loading.remove(name);
+                memory.put(name, loaded);
+                if (name.equals(view.getTag())) view.setImageBitmap(loaded);
                 app.changed(App.LOOKS);
             });
         });
     }
 
-    private Bitmap load(String link) {
+    private Bitmap load(String link, int size) {
         File file = new File(folder, Integer.toHexString(link.hashCode()) + "-" + link.length());
         try {
             if (!file.exists()) app.library.api.download(link, file, null);
@@ -64,7 +74,7 @@ class Pictures {
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getPath(), options);
         options.inJustDecodeBounds = false;
-        options.inSampleSize = Math.max(1, Math.min(options.outWidth, options.outHeight) / SIZE);
+        options.inSampleSize = Math.max(1, Math.min(options.outWidth, options.outHeight) / size);
         options.inPreferredConfig = Bitmap.Config.RGB_565;
         Bitmap picture = BitmapFactory.decodeFile(file.getPath(), options);
         if (picture == null) {
@@ -73,6 +83,6 @@ class Pictures {
         }
         int side = Math.min(picture.getWidth(), picture.getHeight());
         Bitmap square = Bitmap.createBitmap(picture, (picture.getWidth() - side) / 2, (picture.getHeight() - side) / 2, side, side);
-        return side > SIZE ? Bitmap.createScaledBitmap(square, SIZE, SIZE, true) : square;
+        return side > size ? Bitmap.createScaledBitmap(square, size, size, true) : square;
     }
 }

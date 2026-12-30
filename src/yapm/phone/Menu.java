@@ -52,10 +52,10 @@ class Menu {
                 dialog.dismiss();
                 action.run();
             });
-            TextView key = look.text(i < 9 ? "" + (i + 1) : "", 13, Look.ORANGE, true);
-            TextView name = look.text(names.get(i), 15, i == chosen ? Look.ORANGE : Look.TEXT, true);
-            LinearLayout row = look.box(false, look.sized(key, 22, Look.FIT, 0), look.sized(name, 0, Look.FIT, 1));
-            row.setMinimumHeight(look.dp(38));
+            TextView key = look.text(i < 9 && !screen.touch ? "" + (i + 1) : "", 13, Look.ORANGE, true);
+            TextView name = look.text(names.get(i), screen.touch ? 16 : 15, i == chosen ? Look.ORANGE : Look.TEXT, true);
+            LinearLayout row = look.box(false, look.sized(key, screen.touch ? 4 : 22, Look.FIT, 0), look.sized(name, 0, Look.FIT, 1));
+            row.setMinimumHeight(look.dp(screen.touch ? 48 : 38));
             row.setPadding(look.dp(8), look.dp(4), look.dp(8), look.dp(4));
             row.setBackground(look.touchable(0, 0, 8));
             row.setFocusable(true);

@@ -22,7 +22,25 @@ abstract class Screen {
         return view;
     }
 
+    void forgetView() {
+        view = null;
+    }
+
+    /** The width changed, because a smartphone was turned */
+    void resized() {
+    }
+
     abstract String title();
+
+    /** If a smartphone shows the title above it */
+    boolean needsTitle() {
+        return true;
+    }
+
+    /** Which link in the smartphone's top bar this belongs to, or -1 for the one of the screen before it */
+    int tab() {
+        return -1;
+    }
 
     abstract View make();
 
