@@ -12,7 +12,7 @@ import android.widget.TextView;
 /** The episode that is playing */
 class PlayerScreen extends Screen {
     private ImageView cover, play;
-    private TextView meta, name, note, now, total, speed, sleep, next, chapters;
+    private TextView meta, name, note, now, total, speed, silence, sleep, next, chapters;
     private SeekBar line;
 
     PlayerScreen(MainActivity window) {
@@ -76,6 +76,7 @@ class PlayerScreen extends Screen {
         buttons.setGravity(Gravity.CENTER);
 
         speed = look.button("", false, window::chooseSpeed);
+        silence = look.button("", false, window::switchSilence);
         sleep = look.button("", false, window::chooseSleep);
         next = look.button("", false, () -> app.player.playNext(true));
         next.setGravity(Gravity.CENTER_VERTICAL);
@@ -88,8 +89,8 @@ class PlayerScreen extends Screen {
             look.sized(line, Look.FILL, Look.FIT, 0, 0, 4, 0, 0), times,
             look.sized(buttons, Look.FILL, Look.FIT, 0, 0, 4, 0, 10),
             look.box(false, look.sized(speed, 0, Look.FIT, 1, 0, 0, 4, 0), look.sized(sleep, 0, Look.FIT, 1, 4, 0, 0, 0)),
-            look.sized(look.box(false, look.sized(chapters, 0, Look.FIT, 1, 0, 0, 4, 0), look.sized(about, 0, Look.FIT, 1, 4, 0, 0, 0)), Look.FILL, Look.FIT, 0, 0, 8, 0, 0),
-            look.sized(next, Look.FILL, Look.FIT, 0, 0, 8, 0, 0));
+            look.sized(look.box(false, look.sized(silence, 0, Look.FIT, 1, 0, 0, 4, 0), look.sized(chapters, 0, Look.FIT, 1, 4, 0, 0, 0)), Look.FILL, Look.FIT, 0, 0, 8, 0, 0),
+            look.sized(look.box(false, look.sized(about, Look.FIT, Look.FIT, 0, 0, 0, 8, 0), look.sized(next, 0, Look.FIT, 1)), Look.FILL, Look.FIT, 0, 0, 8, 0, 0));
         all.setPadding(look.dp(12), look.dp(10), look.dp(12), look.dp(10));
         ScrollView scroll = new ScrollView(window);
         scroll.addView(all);
@@ -130,6 +131,8 @@ class PlayerScreen extends Screen {
         play.setImageResource(player.isPlaying() ? R.drawable.pause : R.drawable.play);
         play.setContentDescription(player.isPlaying() ? "Pause" : "Play");
         Look.show(chapters, player.chapters().length() > 0);
+        Look.set(silence, "Skip silence " + (player.skipsSilence() ? "On" : "Off"));
+        Look.show(silence, app.library.canSkipSilence);
         Look.set(speed, "Speed " + Player.speedText(player.speed));
         if (what < App.LISTS) return;
         Episode after = player.next();

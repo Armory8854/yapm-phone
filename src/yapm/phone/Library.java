@@ -62,6 +62,8 @@ class Library {
     private volatile Map<Long, Episode> byId = Collections.emptyMap();
     volatile Set<Long> onPhone = Collections.emptySet();
     volatile int playedPercent = 95;
+    /** Not in an older YAPM, or one without ffmpeg */
+    volatile boolean canSkipSilence;
     volatile boolean offline;
     /** Of YAPM itself, from the last time they were opened. Not kept on the phone */
     volatile JSONObject settings = new JSONObject();
@@ -95,6 +97,7 @@ class Library {
             useProgress(read("progress", "[]"));
             useQueue(read("queue", "[]"));
             playedPercent = Integer.parseInt(read("played-percent", "95"));
+            canSkipSilence = read("can-skip-silence", "false").equals("true");
             // Last, so the lists are never skipped if one of the files above was broken
             JSONObject tags = new JSONObject(read("tags", "{}"));
             episodesTag = tags.optString("episodes");
@@ -286,8 +289,11 @@ class Library {
     void refresh() throws IOException, JSONException {
         try {
             sendChanges();
-            playedPercent = new JSONObject(api.get("/api/v1/")).optInt("played_percent", 95);
+            JSONObject status = new JSONObject(api.get("/api/v1/"));
+            playedPercent = status.optInt("played_percent", 95);
             write("played-percent", "" + playedPercent);
+            canSkipSilence = status.optBoolean("can_skip_silence");
+            write("can-skip-silence", "" + canSkipSilence);
             String text = api.getIfChanged("/api/v1/podcasts", podcastsTag);
             if (text != null) {
                 usePodcasts(text);
@@ -534,6 +540,12 @@ class Library {
                 return new JSONObject(Api.readText(in));
             }
         }
+    }
+
+    /** Makes YAPM look for the pauses if it did not yet. Returns null if it is still looking, and otherwise
+     *  the details with everything it knows, which are then also on the phone if the episode is */
+    JSONObject askForSilence(long id) throws IOException, JSONException {
+        return new JSONObject(api.post("/api/v1/episodes/" + id + "/silence", new JSONObject())).getBoolean("pending") ? null : details(id);
     }
 
     /* Looking things up */
