@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests the app against a scratch YAPM in a container. Your own YAPM is not touched.
-# Needs build.sh first, and YAPM's image (or another one in YAPM_IMAGE). Pictures of the screens go to build/shots
+# YAPM does not wait for the processor to cool down in here. Needs build.sh first, and YAPM's image (or another one in YAPM_IMAGE). Pictures of the screens go to build/shots
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 YAPM_IMAGE="${YAPM_IMAGE:-localhost/yapm:latest}"
 NAME=yapm_phone_test
@@ -19,12 +19,12 @@ done
 printf 'android_merged_manifest=/app/AndroidManifest.xml\nandroid_resource_apk=/app/build/app.apk\nandroid_custom_package=yapm.phone\n' > $L/cfg/com/android/tools/test_config.properties
 
 # Each test has its own YAPM, so they can run at the same time
-clean() { podman rm --force --ignore --time 0 ${NAME}_sync ${NAME}_touch ${NAME}_screens ${NAME}_settings >/dev/null; }
+clean() { podman rm --force --ignore --time 0 ${NAME}_sync ${NAME}_touch ${NAME}_screens ${NAME}_settings ${NAME}_silence >/dev/null; }
 clean
 trap clean EXIT
 
 run() {
-    podman run --detach --name "$1" -v "$PWD/test:/test:ro" "$YAPM_IMAGE" sh -c 'python /test/fake_podcasts.py & gunicorn --bind 127.0.0.1:8000 --workers 1 --worker-class gthread --threads 32 wsgi:app >/tmp/app.log 2>&1 &
+    podman run --detach --name "$1" -v "$PWD/test:/test:ro" "$YAPM_IMAGE" sh -c 'sed -i "s/^HOT = .*/HOT = 200/" bin/silence.py; python /test/fake_podcasts.py & gunicorn --bind 127.0.0.1:8000 --workers 1 --worker-class gthread --threads 32 wsgi:app >/tmp/app.log 2>&1 &
 until python -c "import urllib.request as u; u.urlopen(\"http://127.0.0.1:8000/setup\")" 2>/dev/null; do sleep 0.5; done; python /test/control.py' >/dev/null
     for i in $(seq 90); do podman logs "$1" 2>&1 | grep -q ready && break; sleep 1; done
     podman run --rm --network "container:$1" -v "$PWD:/app:ro" -v "$PWD/build/shots:/shots" -w /app localhost/yapm-android-build sh -c "$2"
@@ -52,5 +52,8 @@ wait $touch
 touch=$?
 wait $settings
 settings=$?
-cat build/sync.log build/touch.log build/settings.log
-[ $sync = 0 ] && [ $touch = 0 ] && [ $settings = 0 ] && [ $screens = 0 ]
+# After one of the others, because all of them at once need more memory than a small computer has
+run ${NAME}_silence "${phone}SilenceTest" >build/silence.log 2>&1
+silence=$?
+cat build/sync.log build/touch.log build/settings.log build/silence.log
+[ $sync = 0 ] && [ $touch = 0 ] && [ $settings = 0 ] && [ $silence = 0 ] && [ $screens = 0 ]

@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** The player. It works the same way as the one on the web page. Only used from the main thread */
@@ -33,6 +34,10 @@ class Player {
     /** How long after pressing play a newer position from YAPM is still used */
     private static final int TAKE_OVER_TIME = 60000;
     private static final int SLEEP_FADE = 10000;
+    /** Milliseconds. Jumping over less of a pause than this saves nothing */
+    private static final int SHORTEST_JUMP = 300;
+    private static final int SLOW_JUMP = 1500;
+    private static final int ASK_INTERVAL = 15000;
 
     private final App app;
     private final SharedPreferences memory;
@@ -69,6 +74,21 @@ class Player {
     private int lastSaved = -1;
     private boolean pastMark;
 
+    /** Start and end of each pause in milliseconds, if silence is skipped in this episode */
+    private int[][] pauses = {};
+    /** When a jump over a pause started, 0 if there is none */
+    private long jumpedAt;
+    private int slowJumps;
+    private long lastAsked;
+    /** YAPM has not said that there is nothing to wait for */
+    private boolean canAsk;
+    private boolean skipSilence;
+    /** Made up for each time that an episode is streamed through YAPM, which it needs to look for the pauses. Otherwise empty */
+    private String stream = "";
+    private long loadedAgain;
+    /** The last place that really played. A stream that breaks off can look like the end of the episode */
+    private int heard;
+
     private int sleepMinutes;
     private long sleepAt;
 
@@ -76,6 +96,7 @@ class Player {
         this.app = app;
         memory = app.getSharedPreferences("player", 0);
         speed = memory.getFloat("speed", 1);
+        skipSilence = memory.getBoolean("skip-silence", false);
         sound = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
         awake = ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yapm:player");
         awake.setReferenceCounted(false);
@@ -160,7 +181,9 @@ class Player {
         details = null;
         JSONObject[] answer = new JSONObject[1];
         app.aside(() -> answer[0] = app.library.details(id), (problem) -> {
-            if (detailsFor == id && answer[0] != null) details = answer[0];
+            if (detailsFor != id || answer[0] == null) return;
+            details = answer[0];
+            findPauses();
         });
     }
 
@@ -259,8 +282,9 @@ class Player {
         int to = Math.max(0, length > 0 ? Math.min(seconds, length) : seconds);
         picked = true;
         if (ready) {
+            jumpedAt = 0;
             media.seekTo(to * 1000L, MediaPlayer.SEEK_CLOSEST_SYNC);
-            seekingTo = to;
+            seekingTo = heard = to;
             save(to);
             if (!wanted) pressed();
         } else {
@@ -289,6 +313,7 @@ class Player {
         memory.edit().putFloat("speed", speed).apply();
         // Setting it on a paused player would start it
         if (ready && media.isPlaying()) useSpeed();
+        checkPauses.run();
         show();
     }
 
@@ -349,6 +374,8 @@ class Player {
         holding = takingOver = picked = false;
         pressedAt = 0;
         lastSaved = -1;
+        canAsk = true;
+        lastAsked = 0;
         pastMark = app.library.place(episode.id).played;
         details = null;
         loadDetails();
@@ -389,21 +416,28 @@ class Player {
         fresh.setOnSeekCompleteListener((player) -> {
             if (media != fresh) return;
             seekingTo = -1;
-            show();
+            if (jumpedAt > 0) jumped();
+            else show();
+            checkPauses.run();
         });
         fresh.setOnCompletionListener((player) -> {
-            if (media == fresh && ready) ended();
+            if (media != fresh || !ready) return;
+            // If the pauses are known, YAPM had all of it, so this is the real end
+            if (silence() == null && heard < length() - 10 && mayLoadAgain()) failed(heard);
+            else ended();
         });
         fresh.setOnErrorListener((player, what, extra) -> {
-            if (media == fresh) failed();
+            if (media == fresh) failed(position());
             return true;
         });
         try {
+            stream = needsYapm(episode) ? Long.toString(System.currentTimeMillis(), 36) : "";
             if (app.library.onPhone.contains(episode.id)) fresh.setDataSource(app.library.file(episode.id).getPath());
-            else fresh.setDataSource(app, Uri.parse(app.library.api.address + episode.audio));
+            // YAPM sends the phone on to the podcast's own server if skipping does not work
+            else fresh.setDataSource(app, Uri.parse(app.library.api.address + episode.audio + (stream.isEmpty() ? "" : "&skip=" + stream)));
             fresh.prepareAsync();
         } catch (IOException | RuntimeException e) {
-            failed();
+            failed(position());
         }
     }
 
@@ -412,21 +446,31 @@ class Player {
         int from = app.library.place(current.id).position;
         // Starts over if that is already at the end
         if (length() > 0 && from >= length() - 2) from = 0;
-        lastSaved = from;
+        lastSaved = heard = from;
         if (from > 0) {
             seekingTo = from;
             media.seekTo(from * 1000L, MediaPlayer.SEEK_CLOSEST_SYNC);
         }
+        findPauses();
         if (wanted) start();
         awake.release();
         show();
     }
 
-    private void failed() {
-        boolean wasPlaying = ready;
-        int place = position();
+    /** YAPM only keeps a stream for an hour, and it can break off. Not again and again if that does not help */
+    private boolean mayLoadAgain() {
+        return wanted && !stream.isEmpty() && (loadedAgain == 0 || SystemClock.elapsedRealtime() - loadedAgain > 60000);
+    }
+
+    private void failed(int place) {
+        boolean wasPlaying = ready, again = mayLoadAgain();
         if (wasPlaying && place != lastSaved) save(place);
         release();
+        if (again) {
+            loadedAgain = SystemClock.elapsedRealtime();
+            load(current, true);
+            return;
+        }
         wanted = false;
         message = wasPlaying ? "Connection lost. Press play to go on" : app.library.onPhone.contains(current.id) ? "Could not load this episode" : "Could not stream this episode";
         show();
@@ -436,7 +480,11 @@ class Player {
         turn++;
         ready = false;
         seekingTo = -1;
+        stream = "";
+        pauses = new int[0][];
+        jumpedAt = 0;
         app.main.removeCallbacks(tick);
+        app.main.removeCallbacks(checkPauses);
         if (media != null) media.release();
         media = null;
         if (awake.isHeld()) awake.release();
@@ -466,6 +514,7 @@ class Player {
         if (app.library.queue.contains(current.id)) app.changeQueue("remove", Library.only(current.id), 0);
         app.main.removeCallbacks(tick);
         app.main.postDelayed(tick, 1000);
+        checkPauses.run();
         show();
         return true;
     }
@@ -512,7 +561,7 @@ class Player {
         public void run() {
             if (!ready || !wanted) return;
             app.main.postDelayed(this, 1000);
-            int now = position();
+            int now = heard = position();
             // Many episodes end with credits or ads that people skip. Marks only once, so that
             // marking it as unplayed again during those still works
             boolean past = length() > 0 && now >= length() * (long) app.library.playedPercent / 100;
@@ -520,9 +569,123 @@ class Player {
             pastMark = past;
             if (seekingTo < 0 && (now < lastSaved || (now - lastSaved) * 1000f >= SAVE_INTERVAL * Math.max(speed, 1))) savePosition(false);
             checkSleep();
+            checkPauses.run();
+            askForPauses();
             app.changed(App.TIME);
         }
     };
+
+    /* Skipping silence. Playing the pauses faster would cut off words, because sound is prepared ahead of time */
+
+    /** Needs both the details from YAPM and the length of the file, which can come in any order */
+    private void findPauses() {
+        pauses = new int[0][];
+        slowJumps = 0;
+        JSONObject silence = silence();
+        if (!skipsSilence() || !ready || silence == null || !fits(silence)) return;
+        JSONArray list = silence.optJSONArray("pauses");
+        int[][] found = new int[list == null ? 0 : list.length()][];
+        for (int i = 0; i < found.length; i++) {
+            JSONArray pause = list.optJSONArray(i);
+            if (pause == null) return;
+            found[i] = new int[] {(int) (pause.optDouble(0, 0) * 1000), (int) (pause.optDouble(1, 0) * 1000)};
+        }
+        pauses = found;
+        checkPauses.run();
+    }
+
+    /** YAPM looks for the pauses when this is asked for the first time, which takes a minute or so */
+    private void askForPauses() {
+        if (!isLooking() || !ready || !wanted || app.library.offline || SystemClock.elapsedRealtime() - lastAsked < ASK_INTERVAL) return;
+        lastAsked = SystemClock.elapsedRealtime();
+        long id = current.id;
+        String code = stream;
+        JSONObject[] answer = new JSONObject[1];
+        app.aside(() -> answer[0] = app.library.askForSilence(id, code), (problem) -> {
+            if (current == null || current.id != id || answer[0] == null || details == null || !code.equals(stream)) return;
+            canAsk = false;
+            try {
+                details.put("silence", answer[0].opt("silence"));
+            } catch (JSONException e) {
+                return;
+            }
+            findPauses();
+            app.changed(App.LOOKS);
+        });
+    }
+
+    boolean skipsSilence() {
+        return skipSilence && app.library.canSkipSilence;
+    }
+
+    private boolean needsYapm(Episode episode) {
+        return skipsSilence() && !episode.downloaded && !app.library.onPhone.contains(episode.id);
+    }
+
+    /** Null until YAPM found the pauses */
+    private JSONObject silence() {
+        return details == null ? null : details.optJSONObject("silence");
+    }
+
+    private boolean isLooking() {
+        return skipsSilence() && canAsk && current != null && (current.downloaded || !stream.isEmpty()) && details != null && silence() == null;
+    }
+
+    /** Returns what to tell the user about it */
+    String setSkipSilence(boolean on) {
+        skipSilence = on;
+        memory.edit().putBoolean("skip-silence", on).apply();
+        lastAsked = 0;
+        if (current != null && media != null && stream.isEmpty() && needsYapm(current)) {
+            // It plays from the podcast's own server
+            if (wanted) load(current, true);
+            else {
+                savePosition(true);
+                release();
+            }
+        } else {
+            findPauses();
+            askForPauses();
+        }
+        show();
+        if (!on) return "Plays pauses normally";
+        if (isLooking() || (current != null && needsYapm(current))) return "Starts when YAPM has found the pauses";
+        return ready && silence() != null && !fits(silence()) ? "Skips pauses, but this file does not allow it" : "Skips pauses";
+    }
+
+    /** Another length means other ads, so the pauses would be in the wrong places. Android also can't jump
+     *  to an exact place in MP3s that have a table for it */
+    private boolean fits(JSONObject silence) {
+        return !silence.optBoolean("table") && Math.abs(silence.optDouble("length", 0) * 1000 - media.getDuration()) < 5000;
+    }
+
+    /** Jumps if it is in a pause, or comes back when the next one starts */
+    private final Runnable checkPauses = new Runnable() {
+        @Override
+        public void run() {
+            app.main.removeCallbacks(this);
+            if (!ready || !wanted || seekingTo >= 0 || pauses.length == 0) return;
+            int now = media.getCurrentPosition();
+            for (int[] pause : pauses) {
+                if (pause[1] <= now + SHORTEST_JUMP) continue;
+                if (now < pause[0]) app.main.postDelayed(this, (long) ((pause[0] - now) / speed) + 1);
+                else {
+                    jumpedAt = SystemClock.elapsedRealtime();
+                    seekingTo = pause[1] / 1000;
+                    media.seekTo(pause[1], MediaPlayer.SEEK_CLOSEST_SYNC);
+                }
+                return;
+            }
+        }
+    };
+
+    private void jumped() {
+        // Over a bad connection, waiting can take longer than the pause
+        if (SystemClock.elapsedRealtime() - jumpedAt > SLOW_JUMP && ++slowJumps == 3) pauses = new int[0][];
+        jumpedAt = 0;
+        // Only the place, because this happens every few seconds
+        showState();
+    }
 
     private void checkSleep() {
         if (sleepMinutes <= 0) return;
@@ -620,12 +783,16 @@ class Player {
             session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, current.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, current.podcast).putLong(MediaMetadata.METADATA_KEY_DURATION, length() * 1000L).build());
         }
+        showState();
+        session.setActive(current != null);
+        PlayerService.update(app);
+        app.changed();
+    }
+
+    private void showState() {
         session.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SEEK_TO
                 | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
             .setState(isLoading() ? PlaybackState.STATE_BUFFERING : wanted ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, position() * 1000L, speed).build());
-        session.setActive(current != null);
-        PlayerService.update(app);
-        app.changed();
     }
 }

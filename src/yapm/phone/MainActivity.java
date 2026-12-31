@@ -269,6 +269,10 @@ public class MainActivity extends Activity implements App.Watcher {
         menu.open();
     }
 
+    void switchSilence() {
+        say(app.player.setSkipSilence(!app.player.skipsSilence()));
+    }
+
     void play(Episode episode, String podcast, int filter) {
         // Pressing it again pauses, like on the web page
         if (touch && app.player.isPlaying() && app.player.current.id == episode.id) app.player.pause();
