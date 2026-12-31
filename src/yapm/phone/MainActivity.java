@@ -8,6 +8,7 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -65,6 +66,7 @@ public class MainActivity extends Activity implements App.Watcher {
     @Override
     protected void onStop() {
         app.watchers.remove(this);
+        touching = false;
         super.onStop();
     }
 
@@ -123,6 +125,7 @@ public class MainActivity extends Activity implements App.Watcher {
         if (focus instanceof EditText) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(focus.getWindowToken(), 0);
         frame.middle.removeAllViews();
         frame.middle.addView(screen.view());
+        touching = false;
         changed(App.LISTS);
         if (stack.peek() == screen) screen.focus();
     }
@@ -137,9 +140,34 @@ public class MainActivity extends Activity implements App.Watcher {
             showTop();
             return;
         }
+        if (touching && what != App.TIME) {
+            waiting = Math.max(waiting, what);
+            return;
+        }
         Screen screen = stack.peek();
         frame.update(screen, tab(), what);
         screen.update(what);
+    }
+
+    /** A button that is drawn again under a finger loses the tap, so that waits until the finger is gone */
+    private boolean touching;
+    private int waiting;
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) touching = true;
+        boolean used = super.dispatchTouchEvent(event);
+        // After the click, which Android also puts in this line
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) app.main.post(this::letGo);
+        return used;
+    }
+
+    private void letGo() {
+        touching = false;
+        int what = waiting;
+        waiting = App.TIME;
+        if (what != App.TIME) changed(what);
     }
 
     /** The part of the app that the open screen belongs to */

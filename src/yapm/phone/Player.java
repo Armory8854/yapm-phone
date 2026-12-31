@@ -88,6 +88,10 @@ class Player {
     private long loadedAgain;
     /** The last place that really played. A stream that breaks off can look like the end of the episode */
     private int heard;
+    /** Where the listening stats counted to in milliseconds, -1 if they start again. And when, and how fast */
+    private int countedTo = -1;
+    private long countedAt;
+    private float countedSpeed;
 
     private int sleepMinutes;
     private long sleepAt;
@@ -263,7 +267,10 @@ class Player {
         boolean was = wanted;
         wanted = false;
         message = reason;
-        if (media != null && ready && media.isPlaying()) media.pause();
+        if (media != null && ready && media.isPlaying()) {
+            countListening();
+            media.pause();
+        }
         if (was) savePosition(false);
         if (hasFocus && !pausedForCall) {
             sound.abandonAudioFocusRequest(focus);
@@ -282,6 +289,7 @@ class Player {
         int to = Math.max(0, length > 0 ? Math.min(seconds, length) : seconds);
         picked = true;
         if (ready) {
+            if (wanted) countListening();
             jumpedAt = 0;
             media.seekTo(to * 1000L, MediaPlayer.SEEK_CLOSEST_SYNC);
             seekingTo = heard = to;
@@ -309,6 +317,7 @@ class Player {
     }
 
     void setSpeed(float value) {
+        if (wanted) countListening();
         speed = value;
         memory.edit().putFloat("speed", speed).apply();
         // Setting it on a paused player would start it
@@ -416,12 +425,15 @@ class Player {
         fresh.setOnSeekCompleteListener((player) -> {
             if (media != fresh) return;
             seekingTo = -1;
+            countedTo = -1;
+            if (wanted) countListening();
             if (jumpedAt > 0) jumped();
             else show();
             checkPauses.run();
         });
         fresh.setOnCompletionListener((player) -> {
             if (media != fresh || !ready) return;
+            countListening();
             // If the pauses are known, YAPM had all of it, so this is the real end
             if (silence() == null && heard < length() - 10 && mayLoadAgain()) failed(heard);
             else ended();
@@ -477,6 +489,8 @@ class Player {
     }
 
     private void release() {
+        if (wanted) countListening();
+        countedTo = -1;
         turn++;
         ready = false;
         seekingTo = -1;
@@ -511,6 +525,8 @@ class Player {
         message = "";
         media.start();
         useSpeed();
+        countedTo = -1;
+        countListening();
         if (app.library.queue.contains(current.id)) app.changeQueue("remove", Library.only(current.id), 0);
         app.main.removeCallbacks(tick);
         app.main.postDelayed(tick, 1000);
@@ -556,11 +572,30 @@ class Player {
         app.setPlayed(Library.only(current.id), true);
     }
 
+    /** Adds what played since the last time. Every second, and before the place or the speed changes */
+    private void countListening() {
+        if (!ready || seekingTo >= 0) {
+            countedTo = -1;
+            return;
+        }
+        int now = media.getCurrentPosition();
+        long time = SystemClock.elapsedRealtime();
+        if (countedTo >= 0) {
+            double played = now - countedTo, listened = played / countedSpeed;
+            // More than the clock says was a jump
+            if (played > 0 && listened < time - countedAt + 1000) app.library.addListening(current.id, listened / 1000, (played - listened) / 1000, 0);
+        }
+        countedTo = now;
+        countedAt = time;
+        countedSpeed = speed;
+    }
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             if (!ready || !wanted) return;
             app.main.postDelayed(this, 1000);
+            countListening();
             int now = heard = position();
             // Many episodes end with credits or ads that people skip. Marks only once, so that
             // marking it as unplayed again during those still works
@@ -670,6 +705,8 @@ class Player {
                 if (pause[1] <= now + SHORTEST_JUMP) continue;
                 if (now < pause[0]) app.main.postDelayed(this, (long) ((pause[0] - now) / speed) + 1);
                 else {
+                    countListening();
+                    app.library.addListening(current.id, 0, 0, (pause[1] - now) / speed / 1000);
                     jumpedAt = SystemClock.elapsedRealtime();
                     seekingTo = pause[1] / 1000;
                     media.seekTo(pause[1], MediaPlayer.SEEK_CLOSEST_SYNC);

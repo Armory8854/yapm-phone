@@ -122,13 +122,53 @@ public class TouchTest extends Phone {
         check("only its own", list.getAdapter().getCount() == 131, list.getAdapter().getCount());
         wait(1);
         picture("t03-podcast");
-        tap("All");
+        tap("Show: Other Show  ▾");
+        check("the list of lists", text().contains("All podcasts") && text().contains("Fake Show"), text());
+        tap("All podcasts");
+        check("all of them again", list.getAdapter().getCount() == 261, list.getAdapter().getCount());
+
+        // Groups
+        db("INSERT INTO groups(group_id, name) VALUES(7, 'Mix')");
+        db("INSERT INTO group_podcasts VALUES(7, 'Other Show')");
+        app.refresh(null);
+        tap("Home");
+        check("a folder on the home page", until(() -> text().contains("Mix") && !text().contains("Other Show\n130")), text());
+        wait(3);
+        picture("t12-groups");
+        tap("Mix");
+        check("opens like the home page", text().contains("Mix") && text().contains("All episodes") && !text().contains("Your podcasts") && !text().contains("Fake Show\n130"), text());
+        wait(2);
+        picture("t13-group");
+        tap("All episodes");
+        list = (ListView) find(root(), (view) -> view instanceof ListView);
+        check("the episodes of the group", text().contains("Show: Mix") && list.getAdapter().getCount() == 131, text());
+        tap("Show: Mix  ▾");
+        check("groups are in the list", text().contains("Mix (group)"), text());
+        picture("t14-lists");
+        press(android.view.KeyEvent.KEYCODE_BACK);
+        press(android.view.KeyEvent.KEYCODE_BACK);
+        check("back to the group", text().contains("All episodes"), text());
+        db("DELETE FROM groups");
+        db("DELETE FROM group_podcasts");
+        app.refresh(null);
+        check("deleted while it is open", until(() -> app.library.groups.isEmpty() && !app.refreshing) && text().contains("Your podcasts"), text());
+        tap("Episodes");
+        list = (ListView) find(root(), (view) -> view instanceof ListView);
         check("all of them", list.getAdapter().getCount() == 261, list.getAdapter().getCount());
         check("the search field waits", !(window.getWindow().getCurrentFocus() instanceof EditText));
 
         // Playing from a row
         long playing = app.library.episodes.get(0).id;
-        tap("Stream");
+        // The list changes while the finger is on it, which must not lose the tap
+        int[] under = new int[2];
+        words("Stream").getLocationInWindow(under);
+        long down = SystemClock.uptimeMillis();
+        touch(down, MotionEvent.ACTION_DOWN, under[0] + 20, under[1] + 20);
+        app.changed();
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(60));
+        touch(down, MotionEvent.ACTION_UP, under[0] + 20, under[1] + 20);
+        wait(1);
+        check("a tap while the list changes", app.player.current != null, text());
         check("plays", until(() -> app.player.isPlaying() && !app.player.isLoading()), app.player.message);
         check("the list stays open", text().contains("Mark all played") && words("Pause") != null, text());
         check("the bar shows the chapter", until(() -> text().contains("Intro")), text());
@@ -203,6 +243,7 @@ public class TouchTest extends Phone {
         tap("Only on phone");
 
         // Marking all, which asks first
+        tap("Show: All podcasts  ▾");
         tap("Other Show");
         tap("Mark all played");
         check("asks first", text().contains("Yes"), text());

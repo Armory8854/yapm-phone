@@ -9,7 +9,8 @@ This app does not work by itself. You first need [YAPM](https://github.com/Armor
 The server does the work, so the app can stay small:
 - It keeps your podcasts, and looks for new episodes
 - It remembers your positions, played marks and queue, so you can go on listening on another device
-- It has the web page where you add podcasts and change every setting. The app can change some of them
+- It adds up how long you listened. The app counts too, also offline, and the web page has the stats
+- It has the web page where you add podcasts, put them in groups and change every setting. The app shows the groups as folders. The app can change some of them
 
 To start one with podman on Linux:
 
