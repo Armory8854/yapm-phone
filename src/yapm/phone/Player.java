@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** The player. It works the same way as the one on the web page. Only used from the main thread */
@@ -82,6 +83,11 @@ class Player {
     /** YAPM has not said that there is nothing to wait for */
     private boolean canAsk;
     private boolean skipSilence;
+    /** Made up for each time that an episode is streamed through YAPM, which it needs to look for the pauses. Otherwise empty */
+    private String stream = "";
+    private long loadedAgain;
+    /** The last place that really played. A stream that breaks off can look like the end of the episode */
+    private int heard;
 
     private int sleepMinutes;
     private long sleepAt;
@@ -278,7 +284,7 @@ class Player {
         if (ready) {
             jumpedAt = 0;
             media.seekTo(to * 1000L, MediaPlayer.SEEK_CLOSEST_SYNC);
-            seekingTo = to;
+            seekingTo = heard = to;
             save(to);
             if (!wanted) pressed();
         } else {
@@ -415,18 +421,23 @@ class Player {
             checkPauses.run();
         });
         fresh.setOnCompletionListener((player) -> {
-            if (media == fresh && ready) ended();
+            if (media != fresh || !ready) return;
+            // If the pauses are known, YAPM had all of it, so this is the real end
+            if (silence() == null && heard < length() - 10 && mayLoadAgain()) failed(heard);
+            else ended();
         });
         fresh.setOnErrorListener((player, what, extra) -> {
-            if (media == fresh) failed();
+            if (media == fresh) failed(position());
             return true;
         });
         try {
+            stream = needsYapm(episode) ? Long.toString(System.currentTimeMillis(), 36) : "";
             if (app.library.onPhone.contains(episode.id)) fresh.setDataSource(app.library.file(episode.id).getPath());
-            else fresh.setDataSource(app, Uri.parse(app.library.api.address + episode.audio));
+            // YAPM sends the phone on to the podcast's own server if skipping does not work
+            else fresh.setDataSource(app, Uri.parse(app.library.api.address + episode.audio + (stream.isEmpty() ? "" : "&skip=" + stream)));
             fresh.prepareAsync();
         } catch (IOException | RuntimeException e) {
-            failed();
+            failed(position());
         }
     }
 
@@ -435,7 +446,7 @@ class Player {
         int from = app.library.place(current.id).position;
         // Starts over if that is already at the end
         if (length() > 0 && from >= length() - 2) from = 0;
-        lastSaved = from;
+        lastSaved = heard = from;
         if (from > 0) {
             seekingTo = from;
             media.seekTo(from * 1000L, MediaPlayer.SEEK_CLOSEST_SYNC);
@@ -446,11 +457,20 @@ class Player {
         show();
     }
 
-    private void failed() {
-        boolean wasPlaying = ready;
-        int place = position();
+    /** YAPM only keeps a stream for an hour, and it can break off. Not again and again if that does not help */
+    private boolean mayLoadAgain() {
+        return wanted && !stream.isEmpty() && (loadedAgain == 0 || SystemClock.elapsedRealtime() - loadedAgain > 60000);
+    }
+
+    private void failed(int place) {
+        boolean wasPlaying = ready, again = mayLoadAgain();
         if (wasPlaying && place != lastSaved) save(place);
         release();
+        if (again) {
+            loadedAgain = SystemClock.elapsedRealtime();
+            load(current, true);
+            return;
+        }
         wanted = false;
         message = wasPlaying ? "Connection lost. Press play to go on" : app.library.onPhone.contains(current.id) ? "Could not load this episode" : "Could not stream this episode";
         show();
@@ -460,6 +480,7 @@ class Player {
         turn++;
         ready = false;
         seekingTo = -1;
+        stream = "";
         pauses = new int[0][];
         jumpedAt = 0;
         app.main.removeCallbacks(tick);
@@ -540,7 +561,7 @@ class Player {
         public void run() {
             if (!ready || !wanted) return;
             app.main.postDelayed(this, 1000);
-            int now = position();
+            int now = heard = position();
             // Many episodes end with credits or ads that people skip. Marks only once, so that
             // marking it as unplayed again during those still works
             boolean past = length() > 0 && now >= length() * (long) app.library.playedPercent / 100;
@@ -578,11 +599,16 @@ class Player {
         if (!isLooking() || !ready || !wanted || app.library.offline || SystemClock.elapsedRealtime() - lastAsked < ASK_INTERVAL) return;
         lastAsked = SystemClock.elapsedRealtime();
         long id = current.id;
+        String code = stream;
         JSONObject[] answer = new JSONObject[1];
-        app.aside(() -> answer[0] = app.library.askForSilence(id), (problem) -> {
-            if (current == null || current.id != id || answer[0] == null) return;
+        app.aside(() -> answer[0] = app.library.askForSilence(id, code), (problem) -> {
+            if (current == null || current.id != id || answer[0] == null || details == null || !code.equals(stream)) return;
             canAsk = false;
-            details = answer[0];
+            try {
+                details.put("silence", answer[0].opt("silence"));
+            } catch (JSONException e) {
+                return;
+            }
             findPauses();
             app.changed(App.LOOKS);
         });
@@ -592,13 +618,17 @@ class Player {
         return skipSilence && app.library.canSkipSilence;
     }
 
+    private boolean needsYapm(Episode episode) {
+        return skipsSilence() && !episode.downloaded && !app.library.onPhone.contains(episode.id);
+    }
+
     /** Null until YAPM found the pauses */
     private JSONObject silence() {
         return details == null ? null : details.optJSONObject("silence");
     }
 
     private boolean isLooking() {
-        return skipsSilence() && canAsk && current != null && current.downloaded && details != null && silence() == null;
+        return skipsSilence() && canAsk && current != null && (current.downloaded || !stream.isEmpty()) && details != null && silence() == null;
     }
 
     /** Returns what to tell the user about it */
@@ -606,12 +636,20 @@ class Player {
         skipSilence = on;
         memory.edit().putBoolean("skip-silence", on).apply();
         lastAsked = 0;
-        findPauses();
-        askForPauses();
+        if (current != null && media != null && stream.isEmpty() && needsYapm(current)) {
+            // It plays from the podcast's own server
+            if (wanted) load(current, true);
+            else {
+                savePosition(true);
+                release();
+            }
+        } else {
+            findPauses();
+            askForPauses();
+        }
         show();
         if (!on) return "Plays pauses normally";
-        if (current != null && !current.downloaded && !app.library.onPhone.contains(current.id)) return "Skips pauses, but not in streams like this one";
-        if (isLooking()) return "Starts when YAPM has found the pauses";
+        if (isLooking() || (current != null && needsYapm(current))) return "Starts when YAPM has found the pauses";
         return ready && silence() != null && !fits(silence()) ? "Skips pauses, but this file does not allow it" : "Skips pauses";
     }
 

@@ -543,9 +543,13 @@ class Library {
     }
 
     /** Makes YAPM look for the pauses if it did not yet. Returns null if it is still looking, and otherwise
-     *  the details with everything it knows, which are then also on the phone if the episode is */
-    JSONObject askForSilence(long id) throws IOException, JSONException {
-        return new JSONObject(api.post("/api/v1/episodes/" + id + "/silence", new JSONObject())).getBoolean("pending") ? null : details(id);
+     *  silence, which is null if there is nothing to use. stream is the code of a stream, or empty */
+    JSONObject askForSilence(long id, String stream) throws IOException, JSONException {
+        JSONObject answer = new JSONObject(api.post("/api/v1/episodes/" + id + "/silence", new JSONObject().put("stream", stream)));
+        if (answer.getBoolean("pending")) return null;
+        // Also keeps it on the phone if the episode is
+        if (stream.isEmpty()) details(id);
+        return answer;
     }
 
     /* Looking things up */

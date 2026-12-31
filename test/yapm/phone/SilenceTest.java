@@ -1,13 +1,21 @@
 package yapm.phone;
 
+import static org.robolectric.Shadows.shadowOf;
+import android.media.MediaPlayer;
 import android.view.KeyEvent;
 import android.view.View;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashSet;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowMediaPlayer;
 
 /** Turns on skipping silence, and checks where the player goes. It can't check the sound */
 @RunWith(RobolectricTestRunner.class)
@@ -25,6 +33,36 @@ public class SilenceTest extends Phone {
         app.library.setPosition(id, 0, true);
         app.player.pick(app.library.episode(id), "", 0);
         until(() -> app.player.isPlaying() && !app.player.isLoading() && app.player.details != null);
+    }
+
+    private MediaPlayer player() {
+        return org.robolectric.util.ReflectionHelpers.getField(app.player, "media");
+    }
+
+    /** Where the player gets its sound */
+    private String source() {
+        return player() == null ? "" : address(shadowOf(player()).getDataSource());
+    }
+
+    private static String address(Object source) {
+        return "" + org.robolectric.util.ReflectionHelpers.getField(source, "dataSource");
+    }
+
+    /** Gets the whole file, like a real player. The simulated one does not open it */
+    private static boolean fetch(String link) {
+        try {
+            HttpURLConnection connection = (HttpURLConnection) new URL(link.substring(link.indexOf("http"))).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setReadTimeout(20000);
+            int size = 0;
+            byte[] part = new byte[65536];
+            try (InputStream in = connection.getInputStream()) {
+                for (int n; (n = in.read(part)) > 0; ) size += n;
+            }
+            return connection.getResponseCode() == 200 && size == 2400044;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private View find(String words) {
@@ -91,6 +129,46 @@ public class SilenceTest extends Phone {
         play("{\"length\":300,\"table\":true," + pauses);
         wait(8);
         check("not with a table in the file", app.player.position() >= 7 && app.player.position() <= 11, app.player.position());
+
+        // An episode that is not downloaded. The fake one is 300 seconds of silence
+        HashSet<String> fetched = new HashSet<>();
+        ShadowMediaPlayer.setMediaInfoProvider((source) -> {
+            String link = address(source);
+            if (link.contains("&skip=") && fetch(link)) fetched.add(link);
+            return new ShadowMediaPlayer.MediaInfo(300000, 100);
+        });
+        long other = app.library.list("Fake Show", 0, "").get(1).id;
+        app.player.pick(app.library.episode(other), "", 0);
+        check("streams through YAPM", until(() -> source().contains("&skip=")), source());
+        check("YAPM passes it on", fetched.contains(source()), source());
+        // At most 60 seconds of it, so it can't get to the end without skipping
+        for (int i = 0; i < 12 && app.player.current.id == other; i++) {
+            wait(5);
+            sleep(1000);
+        }
+        check("skips the pause in the stream, which is all of it", app.player.current.id != other && app.player.message.isEmpty(), app.player.position(), app.player.message);
+        check("the next one also plays through YAPM", until(() -> app.player.isPlaying() && !app.player.isLoading() && source().contains("&skip=")), source());
+        String first = source();
+        shadowOf(player()).invokeErrorListener(1, 0);
+        check("loads it again if it breaks off", until(() -> app.player.isPlaying() && !app.player.isLoading() && !source().equals(first)), source());
+        wait(61);
+        app.player.pick(app.library.list("Fake Show", 0, "").get(60), "", 0);
+        until(() -> app.player.isPlaying() && !app.player.isLoading());
+        long broken = app.player.current.id;
+        app.player.seekTo(100);
+        String second = source();
+        shadowOf(player()).invokeCompletionListener();
+        check("also if that looks like the end", until(() -> app.player.isPlaying() && !app.player.isLoading() && !source().equals(second)) && app.player.current.id == broken && app.player.position() >= 99, app.player.current.id, app.player.position());
+        check("which is not played", !saved(broken).endsWith("1]]"), saved(broken));
+
+        press(KeyEvent.KEYCODE_STAR);
+        until(() -> text().contains("Skip silence On"));
+        find("Skip silence On").performClick();
+        app.player.pick(app.library.list("Fake Show", 0, "").get(70), "", 0);
+        until(() -> app.player.isPlaying() && !app.player.isLoading());
+        check("goes to the podcast itself without skipping", !source().contains("&skip="), source());
+        find("Skip silence Off").performClick();
+        check("changes over while it plays", until(() -> app.player.isPlaying() && !app.player.isLoading() && source().contains("&skip=")), source());
         app.player.close();
         System.out.println(LibraryTest.failed + " failed");
         org.junit.Assert.assertEquals(0, LibraryTest.failed);
