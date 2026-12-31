@@ -83,6 +83,15 @@ public class SilenceTest extends Phone {
         wait(8);
         check("off at first", app.player.position() >= 7 && app.player.position() <= 11, app.player.position());
 
+        // Listening stats
+        String total = "SELECT ROUND(SUM(seconds)), ROUND(SUM(silence_saved)) FROM listening";
+        app.player.seekTo(200);
+        wait(5);
+        app.player.pause();
+        wait(5);
+        check("counts what played, not where it is", until(() -> db(total).matches("\\[\\[1[1-5]\\.0, 0\\.0]]")), db(total));
+        app.player.play();
+
         press(KeyEvent.KEYCODE_STAR);
         until(() -> text().contains("Skip silence Off"));
         picture("18-silence");
@@ -99,6 +108,9 @@ public class SilenceTest extends Phone {
         wait(6);
         check("and the next one", app.player.position() >= 51 && app.player.position() <= 56, app.player.position());
         check("still playing", app.player.isPlaying() && app.player.message.isEmpty(), app.player.message);
+        app.player.pause();
+        check("counts the 10 and 30 seconds that were skipped", until(() -> db(total).matches("\\[\\[[0-9]+\\.0, (39|40)\\.0]]")), db(total));
+        app.player.play();
         app.player.seekTo(30);
         wait(2);
         check("also after going back into it", app.player.position() >= 50 && app.player.position() <= 53, app.player.position());

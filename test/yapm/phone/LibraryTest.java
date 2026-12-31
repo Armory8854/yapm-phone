@@ -7,6 +7,7 @@ import java.net.URLEncoder;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.json.JSONArray;
@@ -181,6 +182,55 @@ public class LibraryTest {
         check("the new address is kept", a.api.address.equals("http://localhost:8000") && a.episodes.size() == 260);
         a.refresh();
         check("and gets what was waiting", db("SELECT current_progress FROM episodes WHERE episode_id=" + three).equals("[[33]]"));
+
+        // Groups
+        check("no groups at first", a.groups.isEmpty() && a.folders.size() == 2);
+        db("INSERT INTO groups(group_id, name) VALUES(7, 'Mix')");
+        db("INSERT INTO group_podcasts VALUES(7, 'Other Show')");
+        a.refresh();
+        check("a group is a folder", a.folders.size() == 2 && a.folders.get(0).title.equals("Mix") && a.folders.get(1).title.equals("Fake Show"), a.folders.size());
+        List<Episode> mixed = a.list("group:7", Library.ALL, "");
+        check("its episodes", mixed.size() == 130 && mixed.get(0).podcast.equals("Other Show") && Library.unplayed(a.groups.get(0), a.countUnplayed()) == a.countUnplayed().get("Other Show"), mixed.size());
+        Episode after = a.next(mixed.get(3), mixed.get(3).id, new HashSet<>(), "group:7", Library.ALL);
+        check("goes on inside it", after != null && after.podcast.equals("Other Show"), after);
+        db("UPDATE groups SET oldest_first=1");
+        a.refresh();
+        check("its own order", a.list("group:7", Library.ALL, "").get(0).id == mixed.get(129).id && a.newest(a.groups.get(0), 3).get(0).id == mixed.get(0).id);
+        check("kept on the phone", open(folder).folders.get(0).title.equals("Mix"));
+        db("INSERT INTO group_podcasts VALUES(7, 'Fake Show')");
+        a.refresh();
+        check("both in it", a.folders.size() == 1 && a.list("group:7", Library.ALL, "").size() == 260, a.folders.size());
+        db("DELETE FROM groups");
+        db("DELETE FROM group_podcasts");
+        a.refresh();
+        check("deleted, so everything", a.groups.isEmpty() && a.folders.size() == 2 && a.list("group:7", Library.ALL, "").size() == 260);
+
+        // Listening stats
+        String total = "SELECT COUNT(*), SUM(seconds), SUM(speed_saved), SUM(silence_saved) FROM listening";
+        a.addListening(three, 10, 5, 0);
+        a.addListening(three, 10, 5, 2);
+        a.addListening(three, 4, -1, 0);
+        a.sendChanges();
+        check("listening is sent as one row", db(total).equals("[[1, 24.0, 10.0, 2.0]]"), db(total));
+        a.addListening(three, 6, 0, 0);
+        a.sendChanges();
+        a.sendChanges();
+        check("and goes on in it", db(total).equals("[[1, 30.0, 10.0, 2.0]]"), db(total));
+        String here = a.api.address;
+        a.api.address = "http://127.0.0.1:1";
+        a.addListening(three, 5, 0, 0);
+        a.addListening(three - 1, 7, 0, 0);
+        try {
+            a.sendChanges();
+            check("offline", false);
+        } catch (IOException e) {
+            check("offline", a.offline);
+        }
+        a = open(folder);
+        a.api.address = here;
+        a.addListening(three, 1, 0, 0);
+        a.sendChanges();
+        check("also from offline, after a restart", db(total).equals("[[3, 43.0, 10.0, 2.0]]"), db(total));
 
         // Logging out
         String key = a.api.key;

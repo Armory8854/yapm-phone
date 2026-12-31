@@ -259,7 +259,8 @@ class Screens {
 
         @Override
         String title() {
-            return podcast.isEmpty() ? "Latest" : podcast;
+            Group group = app.library.group(podcast);
+            return podcast.isEmpty() ? "Latest" : group == null ? podcast : group.title;
         }
 
         @Override
@@ -424,7 +425,10 @@ class Screens {
         }
     }
 
+    /** Groups and podcasts, or what is in one group */
     static class Podcasts extends Screen {
+        /** Empty for all of them */
+        private final String inside;
         private ListView list;
         private TextView empty;
         private List<Podcast> shown = Collections.emptyList();
@@ -449,28 +453,40 @@ class Screens {
             public View getView(int place, View old, ViewGroup parent) {
                 Row row = old == null ? new Row(look) : (Row) old.getTag();
                 Podcast podcast = shown.get(place);
-                Integer count = unplayed.get(podcast.title);
-                Look.set(row.title, podcast.title);
-                Look.set(row.meta, (count == null ? 0 : count) + " unplayed");
+                boolean all = podcast.list().equals(inside);
+                int size = podcast instanceof Group ? ((Group) podcast).podcasts.size() : 0;
+                Look.set(row.title, all ? "All episodes" : podcast.title);
+                Look.set(row.meta, (podcast instanceof Group && !all ? size + (size == 1 ? " podcast · " : " podcasts · ") : "") + Library.unplayed(podcast, unplayed) + " unplayed");
                 app.pictures.show(row.cover, podcast.image);
                 return row.view;
             }
         };
 
         Podcasts(MainActivity window) {
+            this(window, "");
+        }
+
+        Podcasts(MainActivity window, String inside) {
             super(window);
+            this.inside = inside;
+        }
+
+        private void pick(Podcast podcast) {
+            boolean folder = podcast instanceof Group && !podcast.list().equals(inside);
+            window.open(folder ? new Podcasts(window, podcast.list()) : new Episodes(window, podcast.list()));
         }
 
         @Override
         String title() {
-            return "Your podcasts";
+            Group group = app.library.group(inside);
+            return group == null ? "Your podcasts" : group.title;
         }
 
         @Override
         View make() {
             list = plainList(look);
             list.setAdapter(rows);
-            list.setOnItemClickListener((parent, view, place, id) -> window.open(new Episodes(window, shown.get(place).title)));
+            list.setOnItemClickListener((parent, view, place, id) -> pick(shown.get(place)));
             empty = look.text("Nothing here yet. Add podcasts on YAPM's web page.", 14, Look.QUIET, false);
             empty.setPadding(look.dp(14), look.dp(14), look.dp(14), look.dp(14));
             return look.box(true, empty, look.sized(list, Look.FILL, 0, 1));
@@ -487,7 +503,13 @@ class Screens {
             view();
             if (what == App.TIME) return;
             if (what == App.LISTS) {
-                shown = app.library.podcasts;
+                Group group = app.library.group(inside);
+                shown = app.library.folders;
+                if (group != null) {
+                    // The group itself is all of its episodes
+                    shown = new ArrayList<>(group.podcasts);
+                    shown.add(0, group);
+                }
                 unplayed = app.library.countUnplayed();
                 Look.show(empty, shown.isEmpty());
             }

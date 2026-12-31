@@ -6,6 +6,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -15,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -58,6 +60,10 @@ class Library {
     // Replaced as a whole, so the screen can read them at any moment
     volatile List<Episode> episodes = Collections.emptyList();
     volatile List<Podcast> podcasts = Collections.emptyList();
+    volatile List<Group> groups = Collections.emptyList();
+    /** The groups, and then the podcasts that are in none of them */
+    volatile List<Podcast> folders = Collections.emptyList();
+    private String groupsText = "[]";
     volatile List<Long> queue = Collections.emptyList();
     private volatile Map<Long, Episode> byId = Collections.emptyMap();
     volatile Set<Long> onPhone = Collections.emptySet();
@@ -69,10 +75,13 @@ class Library {
     volatile JSONObject settings = new JSONObject();
     private final Map<Long, Place> places = new ConcurrentHashMap<>();
 
-    private String episodesTag = "", podcastsTag = "";
+    private String episodesTag = "", podcastsTag = "", groupsTag = "";
     // What YAPM has not heard yet
     private JSONObject unsaved = new JSONObject();
     private JSONArray queueChanges = new JSONArray();
+    /** How much was listened to, by the id of each row. A row is the total of one episode on one day */
+    private JSONObject listening = new JSONObject();
+    private JSONObject listeningNow;
 
     Library(File folder, Api api) {
         this.folder = folder;
@@ -91,8 +100,10 @@ class Library {
             synchronized (this) {
                 unsaved = new JSONObject(read("unsaved", "{}"));
                 queueChanges = new JSONArray(read("queue-changes", "[]"));
+                listening = new JSONObject(read("listening", "{}"));
             }
             useEpisodes(read("episodes", "[]"));
+            groupsText = read("groups", "[]");
             usePodcasts(read("podcasts", "[]"));
             useProgress(read("progress", "[]"));
             useQueue(read("queue", "[]"));
@@ -102,6 +113,7 @@ class Library {
             JSONObject tags = new JSONObject(read("tags", "{}"));
             episodesTag = tags.optString("episodes");
             podcastsTag = tags.optString("podcasts");
+            groupsTag = tags.optString("groups");
         } catch (JSONException | NumberFormatException e) {
             // A new copy comes with the next refresh
         }
@@ -164,6 +176,66 @@ class Library {
             all.add(podcast);
         }
         podcasts = Collections.unmodifiableList(all);
+        useGroups(groupsText);
+    }
+
+    /** After the podcasts, because it only has their titles */
+    private void useGroups(String text) throws JSONException {
+        groupsText = text;
+        JSONArray list = new JSONArray(text);
+        List<Group> all = new ArrayList<>();
+        Set<Podcast> grouped = new HashSet<>();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject row = list.getJSONObject(i);
+            Group group = new Group();
+            group.id = row.getLong("id");
+            group.title = text(row, "name");
+            group.oldestFirst = row.optBoolean("oldest_first");
+            group.podcasts = new ArrayList<>();
+            JSONArray titles = row.getJSONArray("podcasts");
+            for (int j = 0; j < titles.length(); j++) {
+                Podcast podcast = podcast(titles.getString(j));
+                if (podcast != null) group.podcasts.add(podcast);
+            }
+            group.image = group.podcasts.isEmpty() ? "" : group.podcasts.get(0).image;
+            grouped.addAll(group.podcasts);
+            all.add(group);
+        }
+        List<Podcast> shown = new ArrayList<>(all);
+        for (Podcast podcast : podcasts) if (!grouped.contains(podcast)) shown.add(podcast);
+        groups = Collections.unmodifiableList(all);
+        folders = Collections.unmodifiableList(shown);
+    }
+
+    private void refreshGroups() throws IOException, JSONException {
+        String text, tag;
+        try {
+            text = api.getIfChanged("/api/v1/groups", groupsTag);
+            tag = api.etag;
+        } catch (Api.Refused e) {
+            // An older YAPM has none
+            if (e.status != 404) throw e;
+            if (groups.isEmpty()) return;
+            text = "[]";
+            tag = "";
+        }
+        if (text == null) return;
+        useGroups(text);
+        groupsTag = tag;
+        write("groups", text);
+    }
+
+    /** Null if the list is not a group, or one that was deleted */
+    Group group(String list) {
+        for (Group group : groups) if (group.list().equals(list)) return group;
+        return null;
+    }
+
+    static int unplayed(Podcast podcast, Map<String, Integer> counts) {
+        if (!(podcast instanceof Group)) return counts.getOrDefault(podcast.title, 0);
+        int sum = 0;
+        for (Podcast one : ((Group) podcast).podcasts) sum += counts.getOrDefault(one.title, 0);
+        return sum;
     }
 
     private synchronized void useProgress(String text) throws JSONException {
@@ -230,7 +302,7 @@ class Library {
         // Another YAPM has other episodes behind the same numbers
         if (!clean.equals(oldAddress) && !oldAddress.isEmpty()) forget();
         // Links to the audio belong to the key
-        episodesTag = podcastsTag = "";
+        episodesTag = podcastsTag = groupsTag = "";
         write("login", new JSONObject().put("address", api.address).put("key", api.key).toString());
     }
 
@@ -271,18 +343,23 @@ class Library {
     }
 
     private synchronized void forget() {
-        for (String name : new String[] {"episodes", "podcasts", "progress", "queue", "queue-changes", "unsaved", "tags"}) new File(folder, name + ".json").delete();
+        for (String name : new String[] {"episodes", "podcasts", "groups", "progress", "queue", "queue-changes", "unsaved", "listening", "tags"}) new File(folder, name + ".json").delete();
         File[] files = audioFolder.listFiles();
         if (files != null) for (File file : files) file.delete();
         unsaved = new JSONObject();
         queueChanges = new JSONArray();
+        listening = new JSONObject();
+        listeningNow = null;
         episodes = Collections.emptyList();
         byId = Collections.emptyMap();
         podcasts = Collections.emptyList();
+        groups = Collections.emptyList();
+        folders = Collections.emptyList();
+        groupsText = "[]";
         queue = Collections.emptyList();
         onPhone = Collections.emptySet();
         places.clear();
-        episodesTag = podcastsTag = "";
+        episodesTag = podcastsTag = groupsTag = "";
         settings = new JSONObject();
     }
 
@@ -300,13 +377,14 @@ class Library {
                 podcastsTag = api.etag;
                 write("podcasts", text);
             }
+            refreshGroups();
             text = api.getIfChanged("/api/v1/episodes", episodesTag);
             if (text != null) {
                 useEpisodes(text);
                 episodesTag = api.etag;
                 write("episodes", text);
             }
-            write("tags", new JSONObject().put("episodes", episodesTag).put("podcasts", podcastsTag).toString());
+            write("tags", new JSONObject().put("episodes", episodesTag).put("podcasts", podcastsTag).put("groups", groupsTag).toString());
             text = api.get("/api/v1/progress");
             useProgress(text);
             write("progress", text);
@@ -323,6 +401,9 @@ class Library {
     /** Sends what YAPM has not heard yet. Returns the episodes that another device plays now */
     Set<Long> sendChanges() throws IOException, JSONException {
         Set<Long> taken = new HashSet<>();
+        synchronized (this) {
+            if (listening.length() > 0) write("listening", listening.toString());
+        }
         try {
             Map<String, String> sent = new HashMap<>();
             JSONArray list = new JSONArray();
@@ -355,12 +436,42 @@ class Library {
                 }
             }
             sendQueue();
+            sendListening();
             offline = false;
         } catch (IOException e) {
             offline = !(e instanceof Api.Refused);
             throw e;
         }
         return taken;
+    }
+
+    /** YAPM keeps the highest total of each row, so it does no harm if one is sent twice */
+    private void sendListening() throws IOException, JSONException {
+        Map<String, String> sent = new HashMap<>();
+        JSONArray list = new JSONArray();
+        synchronized (this) {
+            for (String id : keys(listening)) {
+                if (list.length() == 200) break;
+                sent.put(id, listening.getJSONObject(id).toString());
+                list.put(new JSONObject(sent.get(id)));
+            }
+        }
+        if (list.length() == 0) return;
+        try {
+            api.post("/api/v1/listening", new JSONObject().put("listening", list));
+        } catch (Api.Refused e) {
+            // An older YAPM does not know it. They stay here until it is updated
+            if (e.status == 404 || e.status == 405) return;
+            // Rows that YAPM does not understand would be in the way forever
+            if (e.status != 400) throw e;
+        }
+        synchronized (this) {
+            for (Map.Entry<String, String> entry : sent.entrySet()) {
+                JSONObject now = listening.optJSONObject(entry.getKey());
+                if (now != null && now.toString().equals(entry.getValue())) listening.remove(entry.getKey());
+            }
+            write("listening", listening.toString());
+        }
     }
 
     private void sendQueue() throws IOException, JSONException {
@@ -440,6 +551,23 @@ class Library {
             throw new IllegalStateException(e);
         }
         write("unsaved", unsaved.toString());
+    }
+
+    /** In seconds: how long it really played, and what the speed and skipping silence saved. Only written to the phone when it is sent */
+    synchronized void addListening(long id, double seconds, double speedSaved, double silenceSaved) {
+        try {
+            String day = LocalDate.now().toString();
+            if (listeningNow == null || listeningNow.getLong("episode") != id || !listeningNow.getString("day").equals(day)) {
+                listeningNow = new JSONObject().put("id", UUID.randomUUID().toString()).put("day", day).put("episode", id);
+            }
+            listeningNow.put("seconds", listeningNow.optDouble("seconds", 0) + seconds)
+                .put("speed_saved", listeningNow.optDouble("speed_saved", 0) + Math.max(speedSaved, 0))
+                .put("silence_saved", listeningNow.optDouble("silence_saved", 0) + silenceSaved);
+            // Back in, if it was sent in the meantime
+            listening.put(listeningNow.getString("id"), listeningNow);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** From YAPM, so there is nothing to send */
@@ -568,6 +696,16 @@ class Library {
         return null;
     }
 
+    /** For the home page, so always the newest first */
+    List<Episode> newest(Group group, int count) {
+        List<Episode> list = new ArrayList<>();
+        for (Episode episode : episodes) {
+            if (list.size() == count) break;
+            if (group.has(episode.podcast)) list.add(episode);
+        }
+        return list;
+    }
+
     Map<String, Integer> countUnplayed() {
         Map<String, Integer> counts = new HashMap<>();
         for (Episode episode : episodes) {
@@ -586,14 +724,17 @@ class Library {
     List<Episode> list(String podcast, int filter, String search) {
         String[] words = searchable(search).trim().split("\\s+");
         List<Episode> list = new ArrayList<>();
+        Group group = group(podcast);
+        // Everything, if the group was deleted while it played
+        boolean all = podcast.isEmpty() || (group == null && podcast.matches(Group.PREFIX + "[0-9]+"));
         for (Episode episode : episodes) {
-            if (!podcast.isEmpty() && !episode.podcast.equals(podcast)) continue;
+            if (!all && !(group == null ? episode.podcast.equals(podcast) : group.has(episode.podcast))) continue;
             if ((filter & UNPLAYED) != 0 && place(episode.id).played) continue;
             if ((filter & ON_PHONE) != 0 && !onPhone.contains(episode.id)) continue;
             if (!search.isEmpty() && !hasAll(wordsOf(episode), words)) continue;
             list.add(episode);
         }
-        Podcast from = podcast(podcast);
+        Podcast from = group == null ? podcast(podcast) : group;
         if (from != null && from.oldestFirst) Collections.reverse(list);
         return list;
     }

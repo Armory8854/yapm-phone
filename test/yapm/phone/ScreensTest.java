@@ -101,7 +101,10 @@ public class ScreensTest extends Phone {
         press(KeyEvent.KEYCODE_5);
         check("and plays", app.player.isPlaying());
         wait(1);
-        // The web page takes over
+        // The web page takes over, after everything from the phone has arrived
+        boolean[] sent = new boolean[1];
+        app.inBackground(() -> { }, (problem) -> sent[0] = true);
+        until(() -> sent[0]);
         db("UPDATE episodes SET progress_device='web', current_progress=100, progress_time=" + (System.currentTimeMillis() / 1000 + 1) + " WHERE episode_id=" + playing);
         for (int i = 0; i < 12 && app.player.isPlaying(); i++) wait(1);
         until(() -> !app.player.isPlaying());
@@ -153,6 +156,27 @@ public class ScreensTest extends Phone {
         check("a podcast", text().contains("Ep 1"), text());
         press(KeyEvent.KEYCODE_BACK);
         check("back", text().contains("Your podcasts"));
+
+        // Groups
+        db("INSERT INTO groups(group_id, name) VALUES(7, 'Mix')");
+        db("INSERT INTO group_podcasts VALUES(7, 'Other Show')");
+        app.refresh(null);
+        check("a group is first", until(() -> text().contains("Mix") && text().contains("1 podcast · 129 unplayed") && !text().contains("Other Show")), text());
+        wait(1);
+        picture("23-groups");
+        press(KeyEvent.KEYCODE_BACK);
+        press(KeyEvent.KEYCODE_2);
+        press(KeyEvent.KEYCODE_DPAD_CENTER);
+        check("what is in it", text().contains("Mix") && text().contains("All episodes") && text().contains("Other Show") && !text().contains("Fake Show"), text());
+        picture("24-group");
+        press(KeyEvent.KEYCODE_DPAD_CENTER);
+        check("all of its episodes", text().contains("Mix") && text().contains("Other Show") && text().contains("Unplayed"), text());
+        press(KeyEvent.KEYCODE_BACK);
+        press(KeyEvent.KEYCODE_BACK);
+        db("DELETE FROM groups");
+        db("DELETE FROM group_podcasts");
+        app.refresh(null);
+        check("deleted", until(() -> text().contains("Other Show") && !text().contains("Mix")), text());
         press(KeyEvent.KEYCODE_3);
         check("3 is the queue", text().contains("The queue is empty"), text());
 
