@@ -137,9 +137,16 @@ public class LibraryTest {
         check("then back to the list", a.next(queued, first.id, Collections.singleton(first.id), "Fake Show", 0).title.equals("Ep 119"));
         a.setPlayed(Library.only(list.get(11).id), true);
         check("skips played ones", a.next(first, first.id, Collections.emptySet(), "Fake Show", Library.UNPLAYED).title.equals("Ep 118"));
-        a.podcast("Fake Show").oldestFirst = true;
+        a.changeOrder("Fake Show", true);
         check("oldest first", a.next(first, first.id, Collections.emptySet(), "Fake Show", 0).title.equals("Ep 121") && a.list("Fake Show", 0, "").get(0).title.equals("Ep 1"));
-        a.podcast("Fake Show").oldestFirst = false;
+        check("YAPM has the order, and the phone keeps it", db("SELECT podcast_title FROM podcasts WHERE oldest_first=1").equals("[[\"Fake Show\"]]") && open(folder).isOldestFirst("Fake Show"));
+        check("only that list", a.list("", 0, "").get(0).title.equals("Ep 130") && a.list("Other Show", 0, "").get(0).title.equals("Ep 130"));
+        a.changeOrder("", true);
+        a.refresh();
+        check("all podcasts have their own", a.list("", 0, "").get(0).title.equals("Ep 1") && db("SELECT oldest_first FROM settings").equals("[[1]]"));
+        a.changeOrder("", false);
+        a.changeOrder("Fake Show", false);
+        check("newest first again", a.list("", 0, "").get(0).title.equals("Ep 130") && a.list("Fake Show", 0, "").get(0).title.equals("Ep 130"));
         check("before this one", a.older(first, true).size() == 119 - 1, a.older(first, true).size());
 
         // Files on the phone

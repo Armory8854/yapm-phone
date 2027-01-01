@@ -49,7 +49,8 @@ abstract class Phone {
     }
 
     boolean until(BooleanSupplier ready) {
-        for (long end = System.currentTimeMillis() + 8000; System.currentTimeMillis() < end; sleep(20)) {
+        // A hot Raspberry Pi is slow, so this is patient
+        for (long end = System.currentTimeMillis() + 25000; System.currentTimeMillis() < end; sleep(20)) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20));
             if (ready.getAsBoolean()) return true;
         }

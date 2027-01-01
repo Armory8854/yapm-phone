@@ -17,6 +17,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -390,7 +391,27 @@ public class MainActivity extends Activity implements App.Watcher {
         }
     }
 
+    /** In the menu of a list, or of something in it. Done is null if nothing else has to happen */
+    void addOrder(Menu menu, String list, Runnable done) {
+        if (!app.library.canChangeOrder()) return;
+        boolean oldest = !app.library.isOldestFirst(list);
+        menu.add(oldest ? "Show oldest first" : "Show newest first", () -> changeOrder(list, done));
+    }
+
+    void changeOrder(String list, Runnable done) {
+        boolean oldest = !app.library.isOldestFirst(list);
+        app.inBackground(() -> app.library.changeOrder(list, oldest), (problem) -> {
+            say(problem != null ? problem : oldest ? "Oldest first" : "Newest first");
+            if (problem == null && done != null) done.run();
+        });
+    }
+
     void episodeMenu(Episode episode) {
+        episodeMenu(episode, (menu) -> { });
+    }
+
+    /** More is for what only some lists have */
+    void episodeMenu(Episode episode, Consumer<Menu> more) {
         Library library = app.library;
         List<Long> id = Library.only(episode.id);
         boolean playing = app.player.current != null && app.player.current.id == episode.id;
@@ -421,6 +442,7 @@ public class MainActivity extends Activity implements App.Watcher {
         List<Long> olderPlayed = library.older(episode, false);
         if (!olderPlayed.isEmpty()) menu.add("Mark " + count(olderPlayed.size()) + " before this as unplayed", () -> markMany(olderPlayed, false));
         if (!episode.downloaded) menu.add("Download to YAPM", () -> download(episode));
+        more.accept(menu);
         menu.open();
     }
 

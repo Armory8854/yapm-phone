@@ -33,6 +33,8 @@ public class SilenceTest extends Phone {
         app.library.setPosition(id, 0, true);
         app.player.pick(app.library.episode(id), "", 0);
         until(() -> app.player.isPlaying() && !app.player.isLoading() && app.player.details != null);
+        // It already played while it waited for the details
+        if (app.player.position() > 1) app.player.seekTo(0);
     }
 
     private MediaPlayer player() {
