@@ -10,7 +10,7 @@ The server does the work, so the app can stay small:
 - It keeps your podcasts, and looks for new episodes
 - It remembers your positions, played marks and queue, so you can go on listening on another device
 - It adds up how long you listened. The app counts too, also offline, and the web page has the stats
-- It has the web page where you add podcasts, put them in groups and change every setting. The app shows the groups as folders. The app can change some of them
+- It has the web page where you add podcasts, put them in groups and change every setting. The app shows the groups as folders, and can make and change them too. The app can change some of them
 
 To start one with podman on Linux:
 
@@ -51,7 +51,7 @@ These are for the keypad layout.
 | **7** Slower | **8** Sleep timer | **9** Faster |
 | **\*** Player | **0** Search | **#** Menu |
 
-These work everywhere, except while typing. The arrows and OK do the rest. In a list of episodes, left and right switch between all, unplayed and saved on the phone, and **#** opens the menu of the episode. The choices in a menu have numbers too. Everything also works with touch.
+These work everywhere, except while typing. The arrows and OK do the rest. In a list of episodes, left and right switch between all, unplayed and saved on the phone, and **#** opens the menu of the episode. In the list of podcasts, **#** makes and changes groups. The choices in a menu have numbers too. Everything also works with touch.
 
 If a key does nothing, open **#**, **Settings**, **Test the keys** to see if the phone passes it on to apps.
 

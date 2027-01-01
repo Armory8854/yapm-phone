@@ -177,6 +177,37 @@ public class ScreensTest extends Phone {
         db("DELETE FROM group_podcasts");
         app.refresh(null);
         check("deleted", until(() -> text().contains("Other Show") && !text().contains("Mix")), text());
+
+        // Making and changing them with the keys
+        press(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_2);
+        press(KeyEvent.KEYCODE_POUND);
+        picture("25-podcast-menu");
+        choose("Add to group");
+        check("the form, in the field", text().contains("New group") && window.getWindow().getCurrentFocus() instanceof EditText, text());
+        type((EditText) window.getWindow().getCurrentFocus(), "Evening");
+        press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
+        picture("26-new-group");
+        press(KeyEvent.KEYCODE_POUND);
+        choose("Save");
+        // One was ticked already, so OK took it out and put the other one in
+        check("made with the keys", until(() -> text().contains("Evening") && text().contains("All episodes")) && app.library.groups.get(0).podcasts.size() == 1, text());
+        String in = app.library.groups.get(0).podcasts.get(0).title;
+        press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_POUND);
+        choose("Add to group");
+        choose("Remove from Evening");
+        check("taken out", until(() -> app.library.groups.get(0).podcasts.isEmpty()), in);
+        press(KeyEvent.KEYCODE_BACK);
+        check("back to the podcasts", text().contains("Your podcasts") && text().contains("0 podcasts"), text());
+        press(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_POUND);
+        picture("27-group-menu");
+        choose("Edit group");
+        check("filled in", text().contains("Edit Evening") && ((EditText) window.getWindow().getCurrentFocus()).getText().toString().equals("Evening"), text());
+        press(KeyEvent.KEYCODE_SOFT_LEFT);
+        choose("Cancel");
+        press(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_POUND);
+        choose("Delete group");
+        choose("Yes");
+        check("deleted with the keys", until(() -> app.library.groups.isEmpty() && text().contains("Your podcasts") && !text().contains("Evening")), text());
         press(KeyEvent.KEYCODE_3);
         check("3 is the queue", text().contains("The queue is empty"), text());
 

@@ -70,6 +70,7 @@ class Library {
     volatile int playedPercent = 95;
     /** Not in an older YAPM, or one without ffmpeg */
     volatile boolean canSkipSilence;
+    volatile boolean canEditGroups;
     volatile boolean offline;
     /** Of YAPM itself, from the last time they were opened. Not kept on the phone */
     volatile JSONObject settings = new JSONObject();
@@ -109,6 +110,7 @@ class Library {
             useQueue(read("queue", "[]"));
             playedPercent = Integer.parseInt(read("played-percent", "95"));
             canSkipSilence = read("can-skip-silence", "false").equals("true");
+            canEditGroups = read("can-edit-groups", "false").equals("true");
             // Last, so the lists are never skipped if one of the files above was broken
             JSONObject tags = new JSONObject(read("tags", "{}"));
             episodesTag = tags.optString("episodes");
@@ -223,6 +225,43 @@ class Library {
         useGroups(text);
         groupsTag = tag;
         write("groups", text);
+    }
+
+    /** Makes one if the id is 0. Returns its id */
+    long saveGroup(long id, String name, List<String> titles) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("name", name).put("podcasts", new JSONArray(titles));
+        return changeGroups(() -> api.post("/api/v1/groups" + (id == 0 ? "" : "/" + id), body)).getLong("id");
+    }
+
+    void deleteGroup(long id) throws IOException, JSONException {
+        changeGroups(() -> api.delete("/api/v1/groups/" + id));
+    }
+
+    private interface Request {
+        String send() throws IOException;
+    }
+
+    /** YAPM answers with all groups */
+    private JSONObject changeGroups(Request request) throws IOException, JSONException {
+        JSONObject answer;
+        try {
+            answer = new JSONObject(request.send());
+        } catch (Api.Refused e) {
+            throw e;
+        } catch (IOException e) {
+            throw new IOException("Can't reach YAPM, so this was not saved");
+        }
+        String text = answer.getJSONArray("groups").toString();
+        useGroups(text);
+        groupsTag = "";
+        write("groups", text);
+        return answer;
+    }
+
+    List<Podcast> podcastsByName() {
+        List<Podcast> all = new ArrayList<>(podcasts);
+        all.sort((one, other) -> one.title.compareToIgnoreCase(other.title));
+        return all;
     }
 
     /** Null if the list is not a group, or one that was deleted */
@@ -371,6 +410,8 @@ class Library {
             write("played-percent", "" + playedPercent);
             canSkipSilence = status.optBoolean("can_skip_silence");
             write("can-skip-silence", "" + canSkipSilence);
+            canEditGroups = status.optBoolean("can_edit_groups");
+            write("can-edit-groups", "" + canEditGroups);
             String text = api.getIfChanged("/api/v1/podcasts", podcastsTag);
             if (text != null) {
                 usePodcasts(text);

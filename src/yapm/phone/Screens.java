@@ -498,6 +498,26 @@ class Screens {
             list.requestFocus();
         }
 
+        /** For the row that is chosen. An older YAPM can only change groups on its web page */
+        @Override
+        void menu() {
+            if (!app.library.canEditGroups || app.library.podcasts.isEmpty()) {
+                refresh();
+                return;
+            }
+            int place = list.getSelectedItemPosition();
+            Podcast podcast = place >= 0 && place < shown.size() ? shown.get(place) : null;
+            Menu menu = new Menu(window, podcast == null ? title() : podcast.title);
+            if (podcast instanceof Group) {
+                menu.add("Edit group", () -> window.open(new EditGroup(window, (Group) podcast)));
+                menu.add("Delete group", () -> window.askDeleteGroup((Group) podcast));
+            } else if (podcast != null) {
+                menu.add("Add to group", () -> window.groupMenu(podcast.title));
+            }
+            menu.add("New group", () -> window.open(new EditGroup(window, "")));
+            menu.add("Refresh", this::refresh).open();
+        }
+
         @Override
         void update(int what) {
             view();

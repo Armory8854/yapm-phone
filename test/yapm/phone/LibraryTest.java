@@ -193,6 +193,35 @@ public class LibraryTest {
         check("its episodes", mixed.size() == 130 && mixed.get(0).podcast.equals("Other Show") && Library.unplayed(a.groups.get(0), a.countUnplayed()) == a.countUnplayed().get("Other Show"), mixed.size());
         Episode after = a.next(mixed.get(3), mixed.get(3).id, new HashSet<>(), "group:7", Library.ALL);
         check("goes on inside it", after != null && after.podcast.equals("Other Show"), after);
+        check("can change groups", a.canEditGroups);
+        long made = a.saveGroup(0, "Made here", Arrays.asList("Fake Show", "Other Show"));
+        check("made in the app", a.groups.size() == 2 && a.group("group:" + made).podcasts.size() == 2 && a.folders.size() == 2 && db("SELECT COUNT(*) FROM group_podcasts WHERE group_id=" + made).equals("[[2]]"), a.groups.size());
+        a.saveGroup(made, "Renamed", Arrays.asList("Fake Show"));
+        check("changed in the app", a.group("group:" + made).title.equals("Renamed") && a.group("group:" + made).podcasts.size() == 1);
+        for (String[] bad : new String[][] {{"mix", "already"}, {" ", "needs a name"}}) {
+            String why = "";
+            try {
+                a.saveGroup(made, bad[0], Arrays.asList("Fake Show"));
+            } catch (Api.Refused e) {
+                why = e.getMessage();
+            }
+            check("refused: " + bad[1], why.contains(bad[1]) && a.group("group:" + made).title.equals("Renamed"), why);
+        }
+        String where = a.api.address, why = "";
+        a.api.address = "http://127.0.0.1:9";
+        try {
+            a.deleteGroup(made);
+        } catch (java.io.IOException e) {
+            why = e.getMessage();
+        }
+        a.api.address = where;
+        check("offline says so", why.contains("not saved") && a.groups.size() == 2, why);
+        a.refresh();
+        a.deleteGroup(made);
+        a.deleteGroup(made);
+        check("deleted in the app", a.groups.size() == 1 && open(folder).groups.size() == 1 && db("SELECT COUNT(*) FROM podcasts").equals("[[2]]"), a.groups.size());
+        a.refresh();
+        check("the same after refreshing", a.groups.size() == 1);
         db("UPDATE groups SET oldest_first=1");
         a.refresh();
         check("its own order", a.list("group:7", Library.ALL, "").get(0).id == mixed.get(129).id && a.newest(a.groups.get(0), 3).get(0).id == mixed.get(0).id);
