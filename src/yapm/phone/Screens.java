@@ -98,6 +98,7 @@ class Screens {
             new Menu(window, "YAPM")
                 .add("Refresh", this::refresh)
                 .add("On this phone", () -> window.open(new Episodes(window, "", Library.ON_PHONE)))
+                .add("Stats", () -> window.open(new Stats(window)))
                 .add("Settings", () -> window.open(new Settings(window))).open();
         }
     }
@@ -150,7 +151,7 @@ class Screens {
             list.setAdapter(rows);
             list.setOnItemClickListener((parent, view, place, id) -> pick(shown.get(place)));
             list.setOnItemLongClickListener((parent, view, place, id) -> {
-                window.episodeMenu(shown.get(place));
+                window.episodeMenu(shown.get(place), this::addChoices);
                 return true;
             });
             empty = look.text("", 14, Look.QUIET, false);
@@ -182,8 +183,12 @@ class Screens {
         @Override
         void menu() {
             int place = list.getSelectedItemPosition();
-            if (place >= 0 && place < shown.size()) window.episodeMenu(shown.get(place));
+            if (place >= 0 && place < shown.size()) window.episodeMenu(shown.get(place), this::addChoices);
             else refresh();
+        }
+
+        /** What this list has at the end of the menu */
+        void addChoices(Menu menu) {
         }
     }
 
@@ -246,6 +251,7 @@ class Screens {
         private final String podcast;
         private int filter;
         private final TextView[] chips = new TextView[3];
+        private TextView order;
 
         Episodes(MainActivity window, String podcast) {
             this(window, podcast, Library.ALL);
@@ -275,15 +281,41 @@ class Screens {
                 chips[i].setFocusable(false);
                 row.addView(look.sized(chips[i], 0, 30, 1, 3, 0, 3, 0));
             }
+            // Shows the order. The keypad changes it in the menu
+            order = look.text("", 17, Look.QUIET, true);
+            order.setGravity(Gravity.CENTER);
+            order.setFocusable(false);
+            order.setOnClickListener((view) -> {
+                if (app.library.canChangeOrder()) window.changeOrder(podcast, this::showFromTop);
+            });
+            row.addView(look.sized(order, 30, 30, 0));
             row.setPadding(look.dp(5), look.dp(6), look.dp(5), look.dp(4));
             ListView made = makeList();
             showFilter();
             return look.box(true, row, empty, look.sized(made, Look.FILL, 0, 1));
         }
 
+        @Override
+        void update(int what) {
+            super.update(what);
+            boolean oldest = app.library.isOldestFirst(podcast);
+            Look.set(order, oldest ? "↑" : "↓");
+            order.setContentDescription(oldest ? "Oldest first" : "Newest first");
+        }
+
+        @Override
+        void addChoices(Menu menu) {
+            window.addOrder(menu, podcast, this::showFromTop);
+        }
+
         private void choose(int choice) {
             filter = choice;
             showFilter();
+            showFromTop();
+        }
+
+        /** In this order, because a list stays with the episode that was chosen */
+        private void showFromTop() {
             update(App.LISTS);
             list.setSelection(0);
         }
@@ -509,9 +541,11 @@ class Screens {
             Podcast podcast = place >= 0 && place < shown.size() ? shown.get(place) : null;
             Menu menu = new Menu(window, podcast == null ? title() : podcast.title);
             if (podcast instanceof Group) {
+                window.addOrder(menu, podcast.list(), null);
                 menu.add("Edit group", () -> window.open(new EditGroup(window, (Group) podcast)));
                 menu.add("Delete group", () -> window.askDeleteGroup((Group) podcast));
             } else if (podcast != null) {
+                window.addOrder(menu, podcast.list(), null);
                 menu.add("Add to group", () -> window.groupMenu(podcast.title));
             }
             menu.add("New group", () -> window.open(new EditGroup(window, "")));

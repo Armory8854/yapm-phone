@@ -85,7 +85,9 @@ class TouchScreens {
                 : look.button("All episodes", true, () -> window.open(new Episodes(window, inside)));
             edit = look.button(inside.isEmpty() ? "New group" : "Edit group", false, this::editGroup);
             WrapBox buttons = new WrapBox(window, look.dp(10));
-            for (TextView button : new TextView[] {edit, add}) {
+            TextView stats = look.button("Stats", false, () -> window.open(new Stats(window)));
+            Look.show(stats, inside.isEmpty());
+            for (TextView button : new TextView[] {edit, stats, add}) {
                 button.setMinHeight(look.dp(44));
                 buttons.addView(button);
             }
@@ -200,7 +202,7 @@ class TouchScreens {
         private String search = "";
         private ListView list;
         private EditText field;
-        private TextView empty, markAll, picker, addTo;
+        private TextView empty, order, markAll, picker, addTo;
         private List<Episode> shown = Collections.emptyList();
         private final BaseAdapter rows = new BaseAdapter() {
             @Override
@@ -284,10 +286,11 @@ class TouchScreens {
             WrapBox checks = new WrapBox(window, look.dp(14));
             checks.addView(check("Hide played", Library.UNPLAYED));
             checks.addView(check("Only on phone", Library.ON_PHONE));
+            order = look.button("", false, () -> window.changeOrder(podcast, this::showFromTop));
             markAll = look.button("Mark all played", false, this::markAll);
             addTo = look.button("Add to group", false, () -> window.groupMenu(podcast));
             WrapBox buttons = new WrapBox(window, look.dp(8));
-            for (TextView button : new TextView[] {markAll, addTo}) {
+            for (TextView button : new TextView[] {order, markAll, addTo}) {
                 button.setTextSize(14);
                 button.setMinHeight(look.dp(44));
                 buttons.addView(button);
@@ -379,6 +382,8 @@ class TouchScreens {
             Look.set(picker, "Show: " + (from != null ? from.title : podcast.isEmpty() || podcast.matches(Group.PREFIX + "[0-9]+") ? "All podcasts" : podcast) + "  ▾");
             if (what == App.LISTS) {
                 shown = app.library.list(podcast, filter, search);
+                Look.show(order, app.library.canChangeOrder());
+                Look.set(order, app.library.isOldestFirst(podcast) ? "↑ Oldest first" : "↓ Newest first");
                 Look.show(markAll, !shown.isEmpty());
                 Look.show(addTo, app.library.canEditGroups && app.library.podcast(podcast) != null);
                 Look.set(markAll, allPlayed() ? "Mark all unplayed" : "Mark all played");

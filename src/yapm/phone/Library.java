@@ -71,6 +71,8 @@ class Library {
     /** Not in an older YAPM, or one without ffmpeg */
     volatile boolean canSkipSilence;
     volatile boolean canEditGroups;
+    /** The lists that are oldest first, or null if YAPM is too old to change that here */
+    private volatile Set<String> oldestFirst;
     volatile boolean offline;
     /** Of YAPM itself, from the last time they were opened. Not kept on the phone */
     volatile JSONObject settings = new JSONObject();
@@ -111,6 +113,7 @@ class Library {
             playedPercent = Integer.parseInt(read("played-percent", "95"));
             canSkipSilence = read("can-skip-silence", "false").equals("true");
             canEditGroups = read("can-edit-groups", "false").equals("true");
+            useOrder(new JSONObject(read("order", "{}")));
             // Last, so the lists are never skipped if one of the files above was broken
             JSONObject tags = new JSONObject(read("tags", "{}"));
             episodesTag = tags.optString("episodes");
@@ -258,6 +261,43 @@ class Library {
         return answer;
     }
 
+    /* The order of each list, which is the same on the web page */
+
+    private void useOrder(JSONObject answer) throws JSONException {
+        JSONArray list = answer.optJSONArray("oldest_first");
+        Set<String> names = list == null ? null : new HashSet<>();
+        for (int i = 0; list != null && i < list.length(); i++) names.add(list.getString(i));
+        oldestFirst = names;
+        write("order", list == null ? "{}" : new JSONObject().put("oldest_first", list).toString());
+    }
+
+    boolean canChangeOrder() {
+        return oldestFirst != null;
+    }
+
+    boolean isOldestFirst(String list) {
+        Set<String> names = oldestFirst;
+        if (names != null) return names.contains(isEverything(list) ? "" : list);
+        Podcast from = group(list) == null ? podcast(list) : group(list);
+        return from != null && from.oldestFirst;
+    }
+
+    void changeOrder(String list, boolean oldest) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("list", isEverything(list) ? "" : list).put("oldest_first", oldest);
+        try {
+            useOrder(new JSONObject(api.post("/api/v1/order", body)));
+        } catch (Api.Refused e) {
+            throw e;
+        } catch (IOException e) {
+            throw new IOException("Can't reach YAPM, so this was not saved");
+        }
+    }
+
+    /** Also if the group was deleted while it played */
+    private boolean isEverything(String list) {
+        return list.isEmpty() || (group(list) == null && list.matches(Group.PREFIX + "[0-9]+"));
+    }
+
     List<Podcast> podcastsByName() {
         List<Podcast> all = new ArrayList<>(podcasts);
         all.sort((one, other) -> one.title.compareToIgnoreCase(other.title));
@@ -382,7 +422,7 @@ class Library {
     }
 
     private synchronized void forget() {
-        for (String name : new String[] {"episodes", "podcasts", "groups", "progress", "queue", "queue-changes", "unsaved", "listening", "tags"}) new File(folder, name + ".json").delete();
+        for (String name : new String[] {"episodes", "podcasts", "groups", "progress", "queue", "queue-changes", "unsaved", "listening", "order", "tags"}) new File(folder, name + ".json").delete();
         File[] files = audioFolder.listFiles();
         if (files != null) for (File file : files) file.delete();
         unsaved = new JSONObject();
@@ -400,6 +440,7 @@ class Library {
         places.clear();
         episodesTag = podcastsTag = groupsTag = "";
         settings = new JSONObject();
+        oldestFirst = null;
     }
 
     void refresh() throws IOException, JSONException {
@@ -412,6 +453,7 @@ class Library {
             write("can-skip-silence", "" + canSkipSilence);
             canEditGroups = status.optBoolean("can_edit_groups");
             write("can-edit-groups", "" + canEditGroups);
+            useOrder(status);
             String text = api.getIfChanged("/api/v1/podcasts", podcastsTag);
             if (text != null) {
                 usePodcasts(text);
@@ -550,6 +592,20 @@ class Library {
 
     void downloadToServer(long id) throws IOException {
         api.post("/api/v1/episodes/" + id + "/download", new JSONObject());
+    }
+
+    /** For the last days, or everything if days is 0 */
+    JSONObject loadStats(int days) throws IOException, JSONException {
+        try {
+            // What was played here a moment ago counts too
+            sendListening();
+            return new JSONObject(api.get("/api/v1/listening?days=" + days));
+        } catch (Api.Refused e) {
+            if (e.status == 404 || e.status == 405) throw new Api.Refused(e.status, "This YAPM is too old for that. Update it first");
+            throw e;
+        } catch (IOException e) {
+            throw new IOException("Can't reach YAPM");
+        }
     }
 
     void loadSettings() throws IOException, JSONException {
@@ -766,8 +822,7 @@ class Library {
         String[] words = searchable(search).trim().split("\\s+");
         List<Episode> list = new ArrayList<>();
         Group group = group(podcast);
-        // Everything, if the group was deleted while it played
-        boolean all = podcast.isEmpty() || (group == null && podcast.matches(Group.PREFIX + "[0-9]+"));
+        boolean all = isEverything(podcast);
         for (Episode episode : episodes) {
             if (!all && !(group == null ? episode.podcast.equals(podcast) : group.has(episode.podcast))) continue;
             if ((filter & UNPLAYED) != 0 && place(episode.id).played) continue;
@@ -775,8 +830,7 @@ class Library {
             if (!search.isEmpty() && !hasAll(wordsOf(episode), words)) continue;
             list.add(episode);
         }
-        Podcast from = group == null ? podcast(podcast) : group;
-        if (from != null && from.oldestFirst) Collections.reverse(list);
+        if (isOldestFirst(podcast)) Collections.reverse(list);
         return list;
     }
 
