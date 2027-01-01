@@ -14,6 +14,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.Toast;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import org.json.JSONArray;
@@ -117,6 +118,49 @@ public class MainActivity extends Activity implements App.Watcher {
     void close(Screen screen) {
         if (stack.peek() == screen) onBackPressed();
         else stack.remove(screen);
+    }
+
+    boolean isOpen(Screen screen) {
+        return stack.peek() == screen;
+    }
+
+    void openGroup(long id) {
+        if (touch) jump(new TouchScreens.Home(this, Group.PREFIX + id));
+        else {
+            jump(new Screens.Podcasts(this));
+            open(new Screens.Podcasts(this, Group.PREFIX + id));
+        }
+    }
+
+    /** Puts a podcast in a group, or takes it out */
+    void groupMenu(String podcast) {
+        if (app.library.groups.isEmpty()) {
+            open(new EditGroup(this, podcast));
+            return;
+        }
+        Menu menu = new Menu(this, podcast);
+        for (Group group : app.library.groups) {
+            boolean in = group.has(podcast);
+            menu.add((in ? "Remove from " : "Add to ") + group.title, () -> moveTo(group, podcast, !in));
+        }
+        menu.add("New group", () -> open(new EditGroup(this, podcast)));
+        menu.open();
+    }
+
+    private void moveTo(Group group, String podcast, boolean in) {
+        List<String> titles = new ArrayList<>();
+        for (Podcast one : group.podcasts) if (!one.title.equals(podcast)) titles.add(one.title);
+        if (in) titles.add(podcast);
+        app.inBackground(() -> app.library.saveGroup(group.id, group.title, titles),
+            (problem) -> say(problem != null ? problem : (in ? "Added to " : "Removed from ") + group.title));
+    }
+
+    void askDeleteGroup(Group group) {
+        new Menu(this, "Delete " + group.title + "? Its podcasts stay.").add("Yes", () -> app.inBackground(() -> app.library.deleteGroup(group.id), (problem) -> {
+            if (problem != null) say(problem);
+            else if (touch) goHome();
+            else jump(new Screens.Podcasts(this));
+        })).add("Cancel", () -> { }).open();
     }
 
     private void showTop() {

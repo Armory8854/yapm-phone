@@ -29,7 +29,7 @@ class TouchScreens {
         private static final int LATEST = 6;
         /** The group, or empty */
         private final String inside;
-        private TextView heading;
+        private TextView heading, edit;
         private LinearLayout shows, latest;
         private TextView empty, latestTitle;
         private final List<TouchRow> rows = new ArrayList<>();
@@ -83,14 +83,26 @@ class TouchScreens {
             heading = look.text("", 30, Look.TEXT, true);
             TextView add = inside.isEmpty() ? look.button("Add podcast", true, () -> window.browse(app.library.api.address + "/search"))
                 : look.button("All episodes", true, () -> window.open(new Episodes(window, inside)));
+            edit = look.button(inside.isEmpty() ? "New group" : "Edit group", false, this::editGroup);
+            WrapBox buttons = new WrapBox(window, look.dp(10));
+            for (TextView button : new TextView[] {edit, add}) {
+                button.setMinHeight(look.dp(44));
+                buttons.addView(button);
+            }
             LinearLayout all = look.box(true, heading,
-                look.sized(add, Look.FIT, 44, 0, 0, 10, 0, 14), empty, shows,
+                look.sized(buttons, Look.FILL, Look.FIT, 0, 0, 10, 0, 14), empty, shows,
                 look.sized(latestTitle, Look.FILL, Look.FIT, 0, 0, 26, 0, 8), latest);
             all.setPadding(look.dp(16), look.dp(16), look.dp(16), look.dp(20));
             ScrollView scroll = new ScrollView(window);
             scroll.setClipToPadding(false);
             scroll.addView(all);
             return new PullBox(window, scroll, look.dp(56), this::refresh);
+        }
+
+        private void editGroup() {
+            Group group = app.library.group(inside);
+            if (group != null) window.open(new EditGroup(window, group));
+            else if (inside.isEmpty()) window.open(new EditGroup(window, ""));
         }
 
         private void makeShows() {
@@ -153,12 +165,14 @@ class TouchScreens {
             if (what == App.TIME) return;
             Group group = app.library.group(inside);
             Look.set(heading, group == null ? "Your podcasts" : group.title);
+            // An older YAPM only has this on its web page
+            Look.show(edit, app.library.canEditGroups && (inside.isEmpty() ? !app.library.podcasts.isEmpty() : group != null));
             if (made != podcasts()) makeShows();
             for (int i = 0; i < covers.size(); i++) app.pictures.showBig(covers.get(i), images.get(i));
             if (what == App.LISTS) {
                 Map<String, Integer> unplayed = app.library.countUnplayed();
                 for (int i = 0; i < counts.size(); i++) Look.set(counts.get(i), Library.unplayed(made.get(i), unplayed) + " unplayed");
-                Look.set(empty, app.refreshing || !app.loaded ? "Loading" : group != null ? "No podcasts in this group yet. Choose them on YAPM's web page." : "Nothing here yet. Press Add podcast to add one on YAPM's web page.");
+                Look.set(empty, app.refreshing || !app.loaded ? "Loading" : group != null ? "No podcasts in this group yet. Choose them with Edit group" + (app.library.canEditGroups ? "." : " on YAPM's web page.") : "Nothing here yet. Press Add podcast to add one on YAPM's web page.");
                 Look.show(empty, made.isEmpty());
             }
             List<Episode> episodes = group == null ? app.library.episodes : app.library.newest(group, LATEST);
@@ -186,7 +200,7 @@ class TouchScreens {
         private String search = "";
         private ListView list;
         private EditText field;
-        private TextView empty, markAll, picker;
+        private TextView empty, markAll, picker, addTo;
         private List<Episode> shown = Collections.emptyList();
         private final BaseAdapter rows = new BaseAdapter() {
             @Override
@@ -271,10 +285,16 @@ class TouchScreens {
             checks.addView(check("Hide played", Library.UNPLAYED));
             checks.addView(check("Only on phone", Library.ON_PHONE));
             markAll = look.button("Mark all played", false, this::markAll);
-            markAll.setTextSize(14);
+            addTo = look.button("Add to group", false, () -> window.groupMenu(podcast));
+            WrapBox buttons = new WrapBox(window, look.dp(8));
+            for (TextView button : new TextView[] {markAll, addTo}) {
+                button.setTextSize(14);
+                button.setMinHeight(look.dp(44));
+                buttons.addView(button);
+            }
             empty = look.text("", 16, Look.QUIET, false);
             LinearLayout head = look.box(true, look.sized(picker, Look.FILL, 48, 0, 0, 4, 0, 0),
-                look.sized(checks, Look.FILL, Look.FIT, 0, 0, 8, 0, 8), look.sized(markAll, Look.FIT, 44, 0, 0, 0, 0, 8), empty);
+                look.sized(checks, Look.FILL, Look.FIT, 0, 0, 8, 0, 8), look.sized(buttons, Look.FILL, Look.FIT, 0, 0, 0, 0, 8), empty);
             head.setPadding(0, 0, 0, look.dp(6));
 
             list = new ListView(window);
@@ -324,9 +344,7 @@ class TouchScreens {
             Menu menu = new Menu(window, "Show");
             choice(menu, "All podcasts", "");
             for (Group group : app.library.groups) choice(menu, group.title + " (group)", group.list());
-            List<Podcast> podcasts = new ArrayList<>(app.library.podcasts);
-            podcasts.sort((one, other) -> one.title.compareToIgnoreCase(other.title));
-            for (Podcast one : podcasts) choice(menu, one.title, one.title);
+            for (Podcast one : app.library.podcastsByName()) choice(menu, one.title, one.title);
             menu.open();
         }
 
@@ -362,6 +380,7 @@ class TouchScreens {
             if (what == App.LISTS) {
                 shown = app.library.list(podcast, filter, search);
                 Look.show(markAll, !shown.isEmpty());
+                Look.show(addTo, app.library.canEditGroups && app.library.podcast(podcast) != null);
                 Look.set(markAll, allPlayed() ? "Mark all unplayed" : "Mark all played");
                 Look.set(empty, app.refreshing && app.library.episodes.isEmpty() || !app.loaded ? "Loading" : "No episodes to show.");
                 Look.show(empty, shown.isEmpty());
