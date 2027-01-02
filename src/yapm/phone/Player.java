@@ -51,6 +51,8 @@ class Player {
     /** For the player's screen, empty if there is nothing to say */
     String message = "";
     float speed;
+    /** For podcasts without a speed of their own */
+    private float usualSpeed;
     /** Chapters, description and support link of the current episode. Null until YAPM sent them */
     JSONObject details;
     private long detailsFor;
@@ -99,7 +101,7 @@ class Player {
     Player(App app) {
         this.app = app;
         memory = app.getSharedPreferences("player", 0);
-        speed = memory.getFloat("speed", 1);
+        speed = usualSpeed = memory.getFloat("speed", 1);
         skipSilence = memory.getBoolean("skip-silence", false);
         sound = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
         awake = ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yapm:player");
@@ -175,6 +177,7 @@ class Player {
         filter = memory.getInt("filter", 0);
         before = memory.getLong("before", 0);
         if (current != null && before == 0) before = current.id;
+        findSpeed();
         loadDetails();
     }
 
@@ -316,10 +319,40 @@ class Player {
         return current == null ? 0 : current.length;
     }
 
+    boolean hasOwnSpeed() {
+        return current != null && app.library.ownSpeed(current.podcast) != null;
+    }
+
+    /** Gives the podcast its own speed, or goes back to the usual one. Returns what to tell the user */
+    String switchOwnSpeed() {
+        if (current == null) return "Pick an episode first";
+        boolean own = !hasOwnSpeed();
+        app.library.setOwnSpeed(current.podcast, own ? speed : null);
+        findSpeed();
+        app.send();
+        show();
+        return "Speed " + speedText(speed) + (own ? " for " + current.podcast : "");
+    }
+
+    /** For this podcast if it has its own, or else for all the others */
     void setSpeed(float value) {
+        if (hasOwnSpeed()) {
+            app.library.setOwnSpeed(current.podcast, value);
+            app.send();
+        } else {
+            usualSpeed = value;
+            memory.edit().putFloat("speed", value).apply();
+        }
+        findSpeed();
+    }
+
+    /** After another episode, or when the speed was changed somewhere else */
+    void findSpeed() {
+        Float own = current == null ? null : app.library.ownSpeed(current.podcast);
+        float value = own == null ? usualSpeed : own;
+        if (value == speed) return;
         if (wanted) countListening();
         speed = value;
-        memory.edit().putFloat("speed", speed).apply();
         // Setting it on a paused player would start it
         if (ready && media.isPlaying()) useSpeed();
         checkPauses.run();
@@ -389,6 +422,7 @@ class Player {
         details = null;
         loadDetails();
         memory.edit().putLong("episode", episode.id).putString("podcast", podcast).putInt("filter", filter).putLong("before", before).apply();
+        findSpeed();
         if (!autoplay) {
             // Loaded when play is pressed
             sound.abandonAudioFocusRequest(focus);
@@ -510,6 +544,7 @@ class Player {
         release();
         current = null;
         message = "";
+        findSpeed();
         show();
     }
 

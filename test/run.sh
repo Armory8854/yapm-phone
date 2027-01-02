@@ -42,8 +42,8 @@ run ${NAME}_sync "$sync" >build/sync.log 2>&1 &
 sync=$!
 run ${NAME}_touch "${phone}TouchTest" >build/touch.log 2>&1 &
 touch=$!
-# The settings are quick, so the stats and the order fit behind them
-{ run ${NAME}_settings "${phone}ServerSettingsTest" >build/settings.log 2>&1; settings=$?; run ${NAME}_stats "${phone}StatsTest yapm.phone.OrderTest" >build/stats.log 2>&1 && [ $settings = 0 ]; } &
+# The settings are quick, so the stats, the order and the speeds fit behind them
+{ run ${NAME}_settings "${phone}ServerSettingsTest" >build/settings.log 2>&1; settings=$?; run ${NAME}_stats "${phone}StatsTest yapm.phone.OrderTest yapm.phone.SpeedTest" >build/stats.log 2>&1 && [ $settings = 0 ]; } &
 settings=$!
 run ${NAME}_screens "${phone}ScreensTest"
 screens=$?

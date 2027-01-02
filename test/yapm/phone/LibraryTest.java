@@ -268,6 +268,36 @@ public class LibraryTest {
         a.sendChanges();
         check("also from offline, after a restart", db(total).equals("[[3, 43.0, 10.0, 2.0]]"), db(total));
 
+        // A speed for one podcast
+        String speeds = "SELECT podcast_title, speed FROM podcasts WHERE speed IS NOT NULL ORDER BY podcast_title";
+        b.refresh();
+        check("no podcast has its own speed", a.canSaveSpeeds() && a.ownSpeed("Fake Show") == null);
+        a.setOwnSpeed("Fake Show", 1.1f);
+        check("right away on this phone", a.ownSpeed("Fake Show") == 1.1f && a.ownSpeed("Other Show") == null);
+        a.sendChanges();
+        b.refresh();
+        check("on YAPM and the other phone", db(speeds).equals("[[\"Fake Show\", 1.1]]") && b.ownSpeed("Fake Show") == 1.1f, db(speeds));
+        a.api.address = "127.0.0.1:9";
+        a.setOwnSpeed("Fake Show", null);
+        a.setOwnSpeed("Other Show", 2f);
+        try {
+            a.sendChanges();
+            check("no connection for the speed", false);
+        } catch (IOException e) {
+            check("no connection for the speed", a.ownSpeed("Fake Show") == null && a.ownSpeed("Other Show") == 2);
+        }
+        a = open(folder);
+        check("kept after a restart", a.ownSpeed("Fake Show") == null && a.ownSpeed("Other Show") == 2f, a.ownSpeed("Fake Show"), a.ownSpeed("Other Show"));
+        a.api.address = here;
+        a.refresh();
+        check("sent later", db(speeds).equals("[[\"Other Show\", 2.0]]"), db(speeds));
+        a.setOwnSpeed("Removed Show", 1.5f);
+        a.refresh();
+        check("a podcast that was removed is not in the way", a.ownSpeed("Removed Show") == null && a.ownSpeed("Other Show") == 2f);
+        db("UPDATE podcasts SET speed=NULL");
+        a.refresh();
+        check("removed on the web page", a.ownSpeed("Other Show") == null);
+
         // Logging out
         String key = a.api.key;
         a.logOut();
