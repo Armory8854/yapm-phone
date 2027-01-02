@@ -300,7 +300,7 @@ public class MainActivity extends Activity implements App.Watcher {
             case 7:
             case 9:
                 player.changeSpeed(digit(code) == 7 ? -1 : 1);
-                say("Speed " + Player.speedText(player.speed));
+                say("Speed " + Player.speedText(player.speed) + (player.hasOwnSpeed() ? " for " + player.current.podcast : ""));
                 return;
             case 8:
                 chooseSleep();
@@ -338,8 +338,14 @@ public class MainActivity extends Activity implements App.Watcher {
 
     void chooseSpeed() {
         Menu menu = new Menu(this, "Speed");
+        // A button of its own on a smartphone
+        if (!touch && app.library.canSaveSpeeds()) menu.add("Only this podcast: " + (app.player.hasOwnSpeed() ? "On" : "Off"), this::switchOwnSpeed);
         for (float speed : Player.SPEEDS) menu.choose(Player.speedText(speed), Math.abs(speed - app.player.speed) < 0.001f, () -> app.player.setSpeed(speed));
         menu.open();
+    }
+
+    void switchOwnSpeed() {
+        say(app.player.switchOwnSpeed());
     }
 
     void switchSilence() {

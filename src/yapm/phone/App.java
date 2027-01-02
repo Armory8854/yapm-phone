@@ -101,6 +101,7 @@ public class App extends Application {
         changed();
         inBackground(library::refresh, (problem) -> {
             refreshing = false;
+            player.findSpeed();
             player.catchUp();
             if (done != null) done.done(problem);
         });

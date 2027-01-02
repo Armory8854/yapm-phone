@@ -20,7 +20,7 @@ import org.json.JSONObject;
 class TouchPlayer extends Screen {
     private ScrollView scroll;
     private ImageView cover;
-    private TextView meta, name, speed, silence, sleep, support, queueTitle, noChapters, about;
+    private TextView meta, name, speed, ownSpeed, silence, sleep, support, queueTitle, noChapters, about;
     private LinearLayout next, queue, chapters;
     private TouchRow nextRow;
     private final List<TextView> chapterRows = new ArrayList<>();
@@ -62,12 +62,13 @@ class TouchPlayer extends Screen {
         meta = look.text("", 16, Look.QUIET, false);
         name = look.text("", 28, Look.TEXT, true);
         speed = look.button("", false, window::chooseSpeed);
+        ownSpeed = look.button("", false, window::switchOwnSpeed);
         silence = look.button("", false, window::switchSilence);
         sleep = look.button("", false, window::chooseSleep);
         support = look.button("Support this podcast", true, () -> window.browse(details.optString("support_link")));
         ImageView more = look.icon(R.drawable.more, "More", () -> window.episodeMenu(app.player.current));
         WrapBox buttons = new WrapBox(window, look.dp(10));
-        for (View button : new View[] {speed, silence, sleep, look.sized(more, 44, 44, 0), support}) buttons.addView(button);
+        for (View button : new View[] {speed, ownSpeed, silence, sleep, look.sized(more, 44, 44, 0), support}) buttons.addView(button);
 
         TextView upNext = look.text("Up next", 14, Look.QUIET, true);
         upNext.setPadding(look.dp(10), look.dp(10), 0, 0);
@@ -127,6 +128,8 @@ class TouchPlayer extends Screen {
         Look.set(silence, "Skip silence: " + (player.skipsSilence() ? "On" : "Off"));
         Look.show(silence, app.library.canSkipSilence);
         Look.set(speed, "Speed: " + Player.speedText(player.speed));
+        Look.set(ownSpeed, "Only this podcast: " + (player.hasOwnSpeed() ? "On" : "Off"));
+        Look.show(ownSpeed, app.library.canSaveSpeeds());
         List<Episode> queued = new ArrayList<>(app.library.queued());
         queued.removeIf((other) -> other.id == episode.id);
         Episode after = player.next();

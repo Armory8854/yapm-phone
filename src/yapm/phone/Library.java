@@ -73,6 +73,8 @@ class Library {
     volatile boolean canEditGroups;
     /** The lists that are oldest first, or null if YAPM is too old to change that here */
     private volatile Set<String> oldestFirst;
+    /** The podcasts that have a speed of their own, or null if YAPM is too old for that */
+    private volatile Map<String, Float> speeds;
     volatile boolean offline;
     /** Of YAPM itself, from the last time they were opened. Not kept on the phone */
     volatile JSONObject settings = new JSONObject();
@@ -82,6 +84,7 @@ class Library {
     // What YAPM has not heard yet
     private JSONObject unsaved = new JSONObject();
     private JSONArray queueChanges = new JSONArray();
+    private JSONObject speedChanges = new JSONObject();
     /** How much was listened to, by the id of each row. A row is the total of one episode on one day */
     private JSONObject listening = new JSONObject();
     private JSONObject listeningNow;
@@ -103,6 +106,7 @@ class Library {
             synchronized (this) {
                 unsaved = new JSONObject(read("unsaved", "{}"));
                 queueChanges = new JSONArray(read("queue-changes", "[]"));
+                speedChanges = new JSONObject(read("speed-changes", "{}"));
                 listening = new JSONObject(read("listening", "{}"));
             }
             useEpisodes(read("episodes", "[]"));
@@ -114,6 +118,7 @@ class Library {
             canSkipSilence = read("can-skip-silence", "false").equals("true");
             canEditGroups = read("can-edit-groups", "false").equals("true");
             useOrder(new JSONObject(read("order", "{}")));
+            useSpeeds(new JSONObject(read("speeds", "{}")));
             // Last, so the lists are never skipped if one of the files above was broken
             JSONObject tags = new JSONObject(read("tags", "{}"));
             episodesTag = tags.optString("episodes");
@@ -293,6 +298,77 @@ class Library {
         }
     }
 
+    /* The speed of each podcast, which is the same on the web page */
+
+    private synchronized void useSpeeds(JSONObject answer) throws JSONException {
+        JSONObject list = answer.optJSONObject("speeds");
+        write("speeds", list == null ? "{}" : new JSONObject().put("speeds", list).toString());
+        Map<String, Float> fresh = list == null ? null : new HashMap<>();
+        if (list != null) {
+            for (String podcast : keys(list)) fresh.put(podcast, (float) list.getDouble(podcast));
+            // YAPM does not know about these yet
+            for (String podcast : keys(speedChanges)) {
+                if (speedChanges.isNull(podcast)) fresh.remove(podcast);
+                else fresh.put(podcast, (float) speedChanges.getDouble(podcast));
+            }
+        }
+        speeds = fresh;
+    }
+
+    boolean canSaveSpeeds() {
+        return speeds != null;
+    }
+
+    /** Null if it has none */
+    Float ownSpeed(String podcast) {
+        Map<String, Float> all = speeds;
+        return all == null ? null : all.get(podcast);
+    }
+
+    /** Also the same on the web page, as soon as sendChanges reaches YAPM. Null removes it */
+    synchronized void setOwnSpeed(String podcast, Float speed) {
+        if (speeds == null) return;
+        Map<String, Float> fresh = new HashMap<>(speeds);
+        if (speed == null) fresh.remove(podcast);
+        else fresh.put(podcast, speed);
+        speeds = fresh;
+        try {
+            // Through text, because 1.1 would become 1.10000002
+            speedChanges.put(podcast, speed == null ? JSONObject.NULL : (Object) Double.valueOf(speed.toString()));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        write("speed-changes", speedChanges.toString());
+    }
+
+    private void sendSpeeds() throws IOException, JSONException {
+        List<String> podcasts;
+        synchronized (this) {
+            podcasts = keys(speedChanges);
+        }
+        for (String podcast : podcasts) {
+            Object speed;
+            synchronized (this) {
+                speed = speedChanges.opt(podcast);
+            }
+            // Logging out can empty it in the meantime
+            if (speed == null) continue;
+            String answer = null;
+            try {
+                answer = api.post("/api/v1/speed", new JSONObject().put("podcast", podcast).put("speed", speed));
+            } catch (Api.Refused e) {
+                // The podcast was removed
+                if (e.status != 400 && e.status != 404) throw e;
+            }
+            synchronized (this) {
+                // It may have changed again in the meantime
+                if (speed.equals(speedChanges.opt(podcast))) speedChanges.remove(podcast);
+                write("speed-changes", speedChanges.toString());
+                if (answer != null) useSpeeds(new JSONObject(answer));
+            }
+        }
+    }
+
     /** Also if the group was deleted while it played */
     private boolean isEverything(String list) {
         return list.isEmpty() || (group(list) == null && list.matches(Group.PREFIX + "[0-9]+"));
@@ -422,11 +498,12 @@ class Library {
     }
 
     private synchronized void forget() {
-        for (String name : new String[] {"episodes", "podcasts", "groups", "progress", "queue", "queue-changes", "unsaved", "listening", "order", "tags"}) new File(folder, name + ".json").delete();
+        for (String name : new String[] {"episodes", "podcasts", "groups", "progress", "queue", "queue-changes", "unsaved", "listening", "order", "speeds", "speed-changes", "tags"}) new File(folder, name + ".json").delete();
         File[] files = audioFolder.listFiles();
         if (files != null) for (File file : files) file.delete();
         unsaved = new JSONObject();
         queueChanges = new JSONArray();
+        speedChanges = new JSONObject();
         listening = new JSONObject();
         listeningNow = null;
         episodes = Collections.emptyList();
@@ -441,6 +518,7 @@ class Library {
         episodesTag = podcastsTag = groupsTag = "";
         settings = new JSONObject();
         oldestFirst = null;
+        speeds = null;
     }
 
     void refresh() throws IOException, JSONException {
@@ -454,6 +532,7 @@ class Library {
             canEditGroups = status.optBoolean("can_edit_groups");
             write("can-edit-groups", "" + canEditGroups);
             useOrder(status);
+            useSpeeds(status);
             String text = api.getIfChanged("/api/v1/podcasts", podcastsTag);
             if (text != null) {
                 usePodcasts(text);
@@ -519,6 +598,7 @@ class Library {
                 }
             }
             sendQueue();
+            sendSpeeds();
             sendListening();
             offline = false;
         } catch (IOException e) {

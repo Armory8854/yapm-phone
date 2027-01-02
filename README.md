@@ -41,6 +41,8 @@ The app picks one by itself:
 
 If it picks the wrong one, change it with **Layout** in the settings.
 
+**Only this podcast**, next to the speed in the player, gives a podcast its own speed. It is the same on YAPM's web page and your other phones. Without it, the speed counts for every podcast without its own, on this phone. It needs YAPM v1.5.
+
 ## Keys
 These are for the keypad layout.
 
@@ -51,7 +53,7 @@ These are for the keypad layout.
 | **7** Slower | **8** Sleep timer | **9** Faster |
 | **\*** Player | **0** Search | **#** Menu |
 
-These work everywhere, except while typing. The arrows and OK do the rest. In a list of episodes, left and right switch between all, unplayed and saved on the phone, and **#** opens the menu of the episode. In the list of podcasts, **#** makes and changes groups. It also has **Show oldest first**, and so does the menu of an episode. Each list has its own order, the same as on the web page. In the stats, left and right change the period, or go to another day when the chart is chosen. The choices in a menu have numbers too. Everything also works with touch.
+These work everywhere, except while typing. The arrows and OK do the rest. In a list of episodes, left and right switch between all, unplayed and saved on the phone, and **#** opens the menu of the episode. In the list of podcasts, **#** makes and changes groups. It also has **Show oldest first**, and so does the menu of an episode. Each list has its own order, the same as on the web page. **Only this podcast** at the top of the speeds in the player gives a podcast its own speed. In the stats, left and right change the period, or go to another day when the chart is chosen. The choices in a menu have numbers too. Everything also works with touch.
 
 If a key does nothing, open **#**, **Settings**, **Test the keys** to see if the phone passes it on to apps.
 
@@ -67,7 +69,7 @@ Keep a copy of the `keys` folder. Updates only install over the old app if they 
 To use another address for the same YAPM, for example over Tailscale, open **Settings**, **Change address** (with a keypad, Settings is under **#** on the home screen). Your login and saved episodes stay.
 
 ## Without a connection
-Episodes you saved with **Save to phone** still play. Positions, played marks and queue changes are kept, and sent when YAPM can be reached again. A newer position on YAPM wins.
+Episodes you saved with **Save to phone** still play. Positions, played marks, queue changes and speeds of podcasts are kept, and sent when YAPM can be reached again. A newer position on YAPM wins.
 
 ## Testing
 `bash test/run.sh` starts a scratch YAPM, tries the syncing, opens the app on a simulated phone and presses its keys, and uses it with a finger on a simulated smartphone. Pictures of the screens go to `build/shots`. It can't test real sound, or if a phone keeps playing while it is closed.
